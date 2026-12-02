@@ -37,6 +37,21 @@
   **注**: 0.8 封袋注记「41 处 SHA 引用零可达」是**本地**口径（重写后本地对象已删），
   远端不成立——以本条实测为准。
 
+- **F-262 (fix-pending, 采集): IDF 环境 `esptool.exe` 静默退出 1，`capture.reset=esptool` 必红 — esp32s3-hello 板载 USB-JTAG 首跑踩中**（2026-12-02，**未改码**）:
+  **现象**: esp32s3-hello 换到板载 USB-JTAG（COM4）后，全链在 `[4] Capture` 报
+  `复位失败 (端口被占/板子未上电?)`，错误尾巴只有 export.ps1 的激活日志；
+  `--no-build --no-flash` 同样复现，排除构建/烧录。
+  **根因（实测）**: `D:\toolchains\vendor\esp-idf-tools\python_env\idf5.4_py3.14_env\Scripts\esptool.exe`
+  **静默退出 1、输出 0 字节**（`esptool.exe --help` 同样 rc=1/0 字节）；
+  同一环境 `python -m esptool version` 正常（`esptool.py v4.12.0`，rc=0）。
+  capture 复位路径（`esp_runtime.step_capture_uart` → `run_idf_`）调用的正是 `esptool ...`。
+  **本轮处置（工程侧，非工具侧）**: esp32s3-hello 的 `.workbench/config.json` 置
+  `capture.reset: "none"`（flash 本身以 hard reset 收尾），全链 PASS：75 行、3/3、51.8s；
+  配置变更入工程仓。
+  **未做**: toolkit 未改码。根治候选 = 复位命令改 `python -m esptool`，或 exe 非零时回退；
+  需补 host 用例（命令形态 + 回退分支）。影响面：本机所有 `capture.reset=esptool` 的
+  ESP 工程；esp32-hello 本轮未上板，未复现。
+
 ## 0.12 — 2026-12-02（物理检查清单闸 · 故障路径静态闸与故障注入模板 · hw-smoke 真机 CI 首跑全绿 · RTT 静默显式化 · Renode I2C 从机 spike · MCP SDK 版本闸）
 
 > 封袋定义: 自 v0.11 标签（commit 16e3c0b, 2026-11-02）之后落入本账本的
