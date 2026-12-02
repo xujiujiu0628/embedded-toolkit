@@ -4,15 +4,24 @@
 > 顺带把 9 个工程的清单与实物对一遍。
 > 验收口径（铁律）：**只看 `verify.py` 的 verdict + 物理操作实测**，不看 review、不看单测。
 
+> **执行状态（2026-12-02 复核）**：mpu6050-oled 已在 2026-11-17/18 走完全流程——
+> 11-17 未确认被拦 564ms（构建未启动）→ 人工核对 11 条 → `--attest` → 全链
+> 14 PASS / 3 MISSING（缺的三条是遥控器项，遥控器无电）；11-18 换电池后
+> **21/21 PASS、`hardware_validated`**（工程仓 tag v0.11 @ `66e0034`，
+> 记录 `.workbench/releases/v0.11.json`）。adc-oled 的 FR-ALERT-01 在本地
+> （11-17）与 hw-smoke CI（run `44230680308`，11-18 exit 0）两侧真机确认。
+> **未完成**：§3 其余 8 个工程未对实物核对（清单已写、未 attest）；§1 的预检
+> 输出未入账，按未做处理。复选框按证据回填，无留档的不勾。
+
 ---
 
 ## 0. 这次要验什么（先明确，免得做完不知道算不算过）
 
 | 项 | 判据 | 现状 |
 |---|---|---|
-| F-250 物理清单闸 | 被拦一次 → attest → 全链 PASS | 单测绿，**真机未证实** |
-| 清单内容 | 逐条与实物对得上（清单是按代码写的，没对过板） | 未核对 |
-| verify 全链回归 | 13/13（沿用 v0.10 基线） | 未跑 |
+| F-250 物理清单闸 | 被拦一次 → attest → 全链 PASS | ✅ 11-17 双向验证（564ms 拦 → attest → 放行） |
+| 清单内容 | 逐条与实物对得上（清单是按代码写的，没对过板） | ✅ mpu6050-oled 11 条已对；其余 8 工程未核对 |
+| verify 全链回归 | 13/13（沿用 v0.10 基线） | ✅ 11-18 实跑 21/21（工程仓 v0.11 记录） |
 
 预期耗时：单板 15 分钟；9 板全过约 2 小时。
 
@@ -40,35 +49,38 @@
 
 ### 2.1 先验证"闸真的会拦"（关键一步，别跳过）
 
-- [ ] 插上 ST-Link（3V3 供板），**不要**先 attest：
+- [x] 插上 ST-Link（3V3 供板），**不要**先 attest：
       ```bash
       python <toolkit>/scripts/verify.py \
         --project <workspace>/hw-projects/stm32f103-mpu6050-oled
       ```
-- [ ] 期望：`exit 1`、耗时 <1s、**构建未启动**、打印 11 条清单。
+- [x] 期望：`exit 1`、耗时 <1s、**构建未启动**、打印 11 条清单。
       若它直接开跑了 → 闸没生效，停下来查（见 §5）。
+      **实测 11-17**：564ms exit 1，`.workbench/build/` 无当日产物。
 
 ### 2.2 对着实物核对清单（这一步才是人做的事）
 
 清单文件：`hw-projects/stm32f103-mpu6050-oled/.workbench/physical-checklist.json`
 
-- [ ] `I2C-1` SCL=PB8、SDA=PB9（`User/MyI2C.c:16-19`），OLED 与 MPU6050 同一组总线、共地
-- [ ] `I2C-2` MPU6050 的 AD0 接地 = 0x68（接 3V3 = 0x69）；固件先探 0x68 再退 0x69
-- [ ] `KEY-1` KEY0=PA0 **按下为高**（内部下拉）；KEY1=PB15 **按下为低**（内部上拉）——极性相反
-- [ ] `ADC-1` 亮度电位器：抽头→PA6，两端→3V3/GND
-- [ ] `IR-1` 红外 OUT→PB12（EXTI12）
-- [ ] `PWR-1/CON-1/CON-2/POL-1/PROBE-1/DEV-1` 通用六条
+- [x] `I2C-1` SCL=PB8、SDA=PB9（`User/MyI2C.c:16-19`），OLED 与 MPU6050 同一组总线、共地
+- [x] `I2C-2` MPU6050 的 AD0 接地 = 0x68（接 3V3 = 0x69）；固件先探 0x68 再退 0x69
+- [x] `KEY-1` KEY0=PA0 **按下为高**（内部下拉）；KEY1=PB15 **按下为低**（内部上拉）——极性相反
+- [x] `ADC-1` 亮度电位器：抽头→PA6，两端→3V3/GND
+- [x] `IR-1` 红外 OUT→PB12（EXTI12）
+- [x] `PWR-1/CON-1/CON-2/POL-1/PROBE-1/DEV-1` 通用六条
+
+（以上 11 条于 2026-11-17 20:12 逐条对实物核对后 attest，`items=11`。）
 
 **清单与实物不一致时**：直接改清单 JSON（这是设计允许的），登记时说明改了什么。
 改完哈希会变，旧的 attest 自动作废——不用手工清。
 
-- [ ] 确认后登记（`--note` 必填，写清"按什么核对的"）：
+- [x] 确认后登记（`--note` 必填，写清"按什么核对的"）：
       ```bash
       python <toolkit>/scripts/physical_checklist.py \
         --project <workspace>/hw-projects/stm32f103-mpu6050-oled \
         --attest --note "按 docs/FSD.md + 实物核对，PB8=SCL/PB9=SDA，AD0 接地"
       ```
-- [ ] 立刻再跑一次 verify，确认**这次不被拦**（TTL 内放行）：
+- [x] 立刻再跑一次 verify，确认**这次不被拦**（TTL 内放行）：
       ```bash
       python <toolkit>/scripts/verify.py \
         --project <workspace>/hw-projects/stm32f103-mpu6050-oled
@@ -77,13 +89,15 @@
 
 ### 2.3 全链
 
-- [ ] 期望：`Verdict: PASS`，13/13（v0.10 基线）。
-- [ ] 物理操作实测（不看日志看现象）：
-      - [ ] OLED 显示 `MPU6050 OK @ 0x68`
-      - [ ] PA0 单击换页、长按关屏；PB15 单击方块旋转、长按重校准
-      - [ ] 旋转电位器亮度三档变化
-      - [ ] 静止放置 Roll/Pitch 稳定（<1°）
-- [ ] 把 verdict 与关键计数的原文贴进验收记录（不要写"看着正常"）。
+- [x] 期望：`Verdict: PASS`（原判据 13/13 为 v0.10 基线；**11-18 实跑 21/21**，11-17 首跑 14/17，缺的三条是遥控器无电）。
+- [x] 物理操作实测（不看日志看现象）：
+      - [x] OLED 显示 `MPU6050 OK @ 0x68`
+      - [x] PA0 单击换页、长按关屏；PB15 单击方块旋转、长按重校准
+      - [x] 旋转电位器亮度三档变化
+      - [x] 静止放置 Roll/Pitch 稳定（<1°）
+- [x] 把 verdict 与关键计数的原文贴进验收记录（不要写"看着正常"）。
+      **记录**：工程仓 tag v0.11 @ `66e0034`，`.workbench/releases/v0.11.json`
+      （21 条全 pass，`evidence=hardware_validated`）；CHANGELOG F-250 已回填原文。
 
 ---
 
@@ -146,11 +160,15 @@ git -C <toolkit> log --oneline -3   # 应有 d81479a/C.../9c3cefd
 
 ## 6. 验收通过后要回填的账（不做的话下次等于没验）
 
-- [ ] `embedded-toolkit/CHANGELOG.md` 的 F-250 条目：把「**未做（不冒充验收）**」那段换成实测结果
+- [x] `embedded-toolkit/CHANGELOG.md` 的 F-250 条目：把「**未做（不冒充验收）**」那段换成实测结果
       + 证据 commit（仓规矩：每条附证据 commit）。
-- [ ] 记忆 `physical-checklist-gate.md`：「真机验收未做」改成实测结论 + 日期。
+      已回填（`05d0b6d` 首验补记 + 后续 11-18 复测段）。
+- [x] 记忆 `physical-checklist-gate.md`：「真机验收未做」改成实测结论 + 日期。
+      2026-12-02 已改（索引行 + 正文状态段）。
 - [ ] 清单与实物不符而改过的工程仓：提交清单变更（这本身就是产出——清单第一次对过实物）。
-- [ ] 若 adc-oled 补了故障注入用例：把 `hw-smoke.yml` 的 fault_lint 步骤升级为 `--strict`（F-252 留的口子）。
+      未记录到清单变更，按未发生处理；若当时改过而未提交，下次核对时补。
+- [x] 若 adc-oled 补了故障注入用例：把 `hw-smoke.yml` 的 fault_lint 步骤升级为 `--strict`（F-252 留的口子）。
+      已升级（F-254，`fb4b719`；本机 `--strict` 实测 `0 error / 0 warn`）。
 
 ---
 
