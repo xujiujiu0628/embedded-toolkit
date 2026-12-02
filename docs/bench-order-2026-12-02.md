@@ -128,6 +128,9 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
   号变了就改 `.workbench/config.json`（或换回原 USB 口），否则 flash/capture 会直接报错。
 - 进下载模式：按住 BOOT 再点 EN（或反之）；esptool 报 connect 失败先做这一步。
 - 一次只插一块（两块同时插会让 COM 号漂）。
+- ⚠️ **本机 `esptool.exe` 入口损坏（F-262）**：`capture.reset` 默认 `esptool` 会在采集前
+  静默失败（rc=1、零输出），表现为 `[4] Capture: ERROR 复位失败`。工程侧置
+  `"reset": "none"`（烧录本身以 hard reset 收尾）即可；esp32s3-hello 已这么配。
 
 ### B1 esp32-hello（8 条，约 8 分钟）
 
@@ -182,7 +185,7 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
 | A3 | ch32v307-selftest | 8 | ✅ 12-02 | ✅ | ✅ | ✅ PASS 7/7 20.3s | 12-02 完成 |
 | A4 | ch32v307-envmon | 11 | ✅ 12-02 | ⏭ | ⏭ | ⏭ | 12-02 **维护者决定跳过**（DHT 未修；B 批必红） |
 | B1 | esp32-hello | 8 | ✅ 12-02 | ☐ | ☐ | ☐ | 上次 fail，勿预设绿 |
-| B2 | esp32s3-hello | 8 | ✅ 12-02 | ☐ | ☐ | ☐ | 确认是 S3 |
+| B2 | esp32s3-hello | 8 | ✅ 12-02 | ✅ | ✅ | ✅ PASS 3/3 51.8s | 12-02 完成；端口改 COM4、reset=none（F-262） |
 | C1 | stm32f103-button-toggle | 8 | ✅ 12-02 | ☐ | ☐ | ☐ | RTT 90s 窗 |
 
 ## 8. 失败分支（按顺序查，别跳步）
