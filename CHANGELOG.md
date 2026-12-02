@@ -5,8 +5,26 @@
 
 ## Unreleased
 
-> 口径: v0.11 封袋（commit 16e3c0b）之后、尚未进版本封袋的账目。版本号仍以
-> `VERSION` 为准，封袋时才 bump；每条附证据 commit。
+> 口径: v0.12 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
+> 封袋时才 bump；每条附证据 commit。
+
+## 0.12 — 2026-12-02（物理检查清单闸 · 故障路径静态闸与故障注入模板 · hw-smoke 真机 CI 首跑全绿 · RTT 静默显式化 · Renode I2C 从机 spike · MCP SDK 版本闸）
+
+> 封袋定义: 自 v0.11 标签（commit 16e3c0b, 2026-11-02）之后落入本账本的
+> 全部账归入 0.12——F-247~F-259 共 13 笔 / 40 个 commit。账目物理位置说明
+> （F-092 单堆制 + 封袋不搬账=零删承诺）: 本节即 0.11 封袋时新开的
+> Unreleased 段原样归入，未搬位未删行。核对以 git 锚点为准、勿以本文件
+> 行位置为准（0.11/0.10/0.9 封袋注记先例同式）。
+> 锚点口径: v0.11 tag 对象 19d8bdc，peel 16e3c0b（封袋 commit, 2026-11-02）。
+> 锚值经 git rev-parse / git ls-remote 对远端亲取，不抄记忆。
+> 证据口径: 本轮**新增真机门禁**（不是纯内部质量批次）——F-250 物理清单闸
+> 首验在 mpu6050-oled：11-17 未确认被拦（564ms exit 1，构建未启动）→ 人工
+> 核对 11 条 → `--attest` → 全链 PASS；11-18 换电池后 **21/21 PASS、
+> evidence=hardware_validated**（工程仓 tag v0.11 @ `66e0034`，版本线与工具库
+> 独立；记录 `.workbench/releases/v0.11.json`）。F-249 的 FR-ALERT-01 在本地
+> （11-17）与 hw-smoke CI（run `44230680308`，11-18 exit 0）两侧真机确认。
+> 未验证（如实分层）: F-254/F-255 的两工程真机（只经 host 替身与静态闸）；
+> Renode 时钟拉伸不可测；F-253 的 RTT 环指针自动修复未做。
 
 - **F-247 (ci, 补账): hw-smoke 真机 runner 启用两笔 — machine.json 注入 + 自托管 runner 改用本机 Python**:
   **① 注入步骤**（`3371aef`）: 新增 Provision 步骤，由仓库变量
@@ -199,6 +217,71 @@
   `fault_lint --strict` `ERROR 0 WARN 0`；mpu6050 `make test`
   25/25+33/33+35/35、0 warning、R1 归零（R4 为其既有债）。
   **未验证**: 两工程真机 —— 本次只改返回值检查，行为在错误路径上，未烧板。
+
+- **F-256 (fix, MCP): SDK 探测从「能 import」升到「API 可用」+ requirements 钉 <2 — 装了 mcp 2.x 不再拖到 build_server 才崩**（`399cc52`）:
+  **发现**: 2026-12-02 v0.12 封袋前跑全量，`test_f244_mcp.py` 两例恒红
+  （`test_try_import_sdk_reports_missing` / `test_main_exits_two_without_sdk`）。
+  表面是测试写死了「本机未装 SDK」（模块 docstring 原话），实际暴露产品缺陷：
+  本机 mcp 2.3.0 已装 → `try_import_sdk` 返回 True → `build_server()` 在
+  `@app.list_tools()` 处 AttributeError。**import 成功不等于 API 可用。**
+  **证据**: mcp 2.3.0 实测 `dir(mcp.server.Server)` 只剩
+  `add_request_handler / create_initialization_options / run / server_info …`，
+  无 `list_tools / call_tool`（2.x 移除了装饰器 API）。
+  **改动**: ① `try_import_sdk` 增加 API 探测——`Server.list_tools` 缺席返回
+  「版本不兼容」+ 装法，不再让 server 起来再崩；② `requirements-mcp.txt`
+  由 `mcp>=1.0` 钉为 `mcp>=1.0,<2`；③ 测试改 `sys.modules` 替身
+  （`None`=未装、`SimpleNamespace`=已装），新增「2.x 形状判红」「1.x 形状
+  放行」两例，**不再依赖本机装没装**。
+  **验证**: `test_f244_mcp` 15 passed、`test_mcp_server` 36 passed、
+  `ruff` 零告；真实环境探测输出「版本不兼容」而非崩溃。
+
+- **F-257 (spike, 仿真): Renode F103 平台 + MPU6050 I2C 从机端到端打通 — 仿真判定后端可行性验证**（12 笔 spike 提交，`c379cf2`→`dc95bf3`）:
+  **范围**: `spikes/renode-f103-spike/`——真机 ELF 装进 Renode 的 STM32F103
+  平台，RTT 输出可解。可行性三条件（C# 外设）：Roslyn 内建、插件契约、类型
+  解析；`.repl` 三坑（无注释、多行脚本须最后、1.17 无 `Miscellaneous.DWT`）；
+  程序化 GPIO 接线（IronPython `Connect`）与端口覆盖语义（继承覆盖免去 20+
+  处连线改动）。
+  **从机三修**（`dc95bf3`，逐事件打点定位）: ① 端口单写者 `State[]` 不是
+  线与——主控写 1 会覆盖从机压的 0，改为从机持 `drivingLow`、拉低期间每个
+  总线事件先抬后压重新压低；② 读地址 ACK 槽没占拍——首个数据位被当 ACK
+  吃掉、整字节左移一位（历史 `0xD0→0x10` 即此），改 `readAckPhase`（第 9 个
+  下降沿才释放并同拍输出 bit7）；③ 读完成 ACK 判早一拍——`0x68` 读成
+  `0x69`，改 `readAckPending`（释放后下一个上升沿才判主控 ACK/NACK）。
+  **验证（同会话各跑两次）**: CPU 钩子 `ReceiveByte` 修前 `0x69` / 修后
+  `0x68`；RTT 由 `[BOOT] MPU6050 init FAIL` 变 `[BOOT] MPU6050 OK @ 0x68`；
+  6 条配置写逐条对上；14 字节 burst 逐字节一致、多轮一致；NACK 注入报一次
+  `[DIAG] MPU6050_UpdateEuler FAIL` 不挂死。
+  **未做（边界）**: 时钟拉伸不可测——固件不回读 SCL，仿真侧没有可观测面。
+
+- **F-258 (fix, 门禁): 串口控制线 / 破坏性擦除 / 台账写失败 + HardFault 行号 + 配置摘要 — 对标 agentic-hil 五项收口**（`a640e11`）:
+  ① **串口开口即释放 DTR/RTS**：`serial_runtime.release_control_lines` 成单一
+  出口，直连 / mux / serial_mux 服务三个开口点全覆盖（ESP 链 F-177 早有，
+  STM32/CH32 的 UART 链没有——CH340 板开端口即复位）。
+  ② **openocd_run 破坏性动作闸**：`erase --mode mass` 需 `--allow-mass-erase`，
+  raw 含 `mass_erase / unlock / lock / option_* / ob_*` 需 `--allow-raw`；闸在
+  解析参数后、碰探针前，按词匹配避免 `block` 误伤（physical_checklist 只挂
+  verify Step 0，此前单独调 openocd_run 可整个绕过）。
+  ③ **HardFault 增加 DWARF 行号**。
+  ④ **verify 报告写入配置摘要**：`config_attestation`
+  （path/sha256/file_sha256/diverged_from_file）——既有 `contract_hashes` 只有
+  判定时刻一个值，看不出跑的过程中配置被改过。
+  ⑤ **台账写失败进发布门禁**：`append_audit_entry` 返回写入结果并留痕，出口写
+  `result["audit"]`（仅失败时）；`release.run_gates` 新增 G2 台账门，
+  `audit.ok is False` 直接拦、不设豁免；evidence 不降级（板子确实跑过，改
+  static 是假话）。
+  **验证**: 新增 5 文件 33 例、改 3 个既有测试；全量 3 failed / 2344 passed，
+  三红为既有环境问题（mcp SDK 已装 ×2、CHANGELOG 裸路径 ×1），非本批引入。
+
+- **F-259 (fix, ci): 裸机器路径脱敏 + 生成器烟测 stub 补 `__WFI` — CI 五红归因**（`b6b1069`）:
+  ① `test_no_bare_workspace_root_in_tracked_files` 命中 `CHANGELOG.md`（926f435
+  引入）、`docs/board-acceptance-todo.md` 22 处、`spikes/renode-f103-spike/README.md`
+  3 处裸工作区根 → 按仓内既有占位约定改为 `<d-claude-root>` / `<toolkit>` /
+  `<workspace>`，**未动 EXEMPT_FILES**（F-218 撤销豁免的决定不变）；README
+  运行段补「占位需替换为本机路径」。
+  ② `syntax-smoke case='systick-1k'`：`gen_periph.py` 生成 `__WFI()` 而烟测
+  CMSIS stub 无该定义——用例 09-08 就已存在、11-04 仍绿，11-18 变红是 CI 的
+  arm-gcc 换代把 implicit declaration 从警告升成 error 才照出的契约缺口；
+  stub 补一行 `#define __WFI()`。
 
 ## 0.11 — 2026-11-02（可安装形态与 `-I` 修复 · 覆盖率棘轮 38→93（实测 95%）· CI 3.10/Windows 平台差异收口）
 
