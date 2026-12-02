@@ -105,6 +105,10 @@
 
 统一动作：`verify`（应被拦）→ 核对清单 → `--attest` → `verify`（应放行）。
 
+> 逐条清单见 [`docs/bench-sheet-2026-12-02.md`](bench-sheet-2026-12-02.md)
+> （2026-12-02 生成。已实测：8 个待核对工程的 `verify` 均 `rc=1`、Step 0 拦在
+> 构建之前；清单引脚事实已与代码逐条对照并订正 4 处 `source` 行号。）
+
 | 工程 | 该工程最容易翻车的一条 |
 |---|---|
 | ch32v307-envmon | DHT11 DATA→PB0，**起始前空闲即低 = 短地/接错脚**；HC-05 需 TX/RX 交叉（PA2→RXD、PA3←TXD，9600） |
@@ -113,8 +117,9 @@
 | ch32v307-hello | 日志串口接错 = 空捕获 |
 | esp32-hello | console 走 UART0@115200；USB 线要数据线 |
 | esp32s3-hello | S3 的 USB-JTAG 与 UART 是两条路，别混 |
-| stm32f103-adc-oled | **FR-ALERT-01 必须把 PA5 电位器旋过 3V**，采集窗 30s（见 F-249 决策 B） |
+| stm32f103-adc-oled | ✅ 已验（FR-ALERT-01 本地 + hw-smoke CI 双侧真机，见 F-249） |
 | stm32f103-button-toggle | PA0 极性随接线漂移；PC13 LED **低电平点亮** |
+| stm32f103-motor-speed | ⚠️ **硬件未到货（pending-hardware）**；电机电源与 MCU 分供共地，STBY=PB12 须为高 |
 
 批量跑（不改状态，只看该不该拦）：
 ```bash
