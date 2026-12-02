@@ -314,7 +314,9 @@ def step_flash(hex_file: str, config: dict | None = None) -> dict:
     # F-174: ESP32 esptool 后端 — 地址表交给 idf.py flash (esp_runtime 内)
     flash_cfg = (config or {}).get("flash", {}) or {}
     if flash_cfg.get("backend", "openocd") == "esptool":
-        return esp_runtime.step_flash_esptool(flash_cfg, workspace=WORKSPACE)
+        return esp_runtime.step_flash_esptool(
+            flash_cfg, workspace=WORKSPACE,
+            idf_cfg=(config or {}).get("idf", {}) or {})
 
     hex_abs = os.path.join(WORKSPACE, hex_file)
     try:
@@ -1363,7 +1365,8 @@ def _run_capture_step(args, config, result, lease, sim_mode, cap_backend,
     elif cap_backend == "uart":
         # F-174: ESP32 UART 采集 (esptool 复位 → pyserial 定时窗) — 契约同 rtt 分支
         cap = esp_runtime.step_capture_uart(
-            capture_timeout, config.get("capture", {}), WORKSPACE)
+            capture_timeout, config.get("capture", {}), WORKSPACE,
+            idf_cfg=config.get("idf", {}) or {})
         if cap.get("status") != "ok":
             result["steps"]["capture"] = {
                 k: v for k, v in cap.items() if not k.startswith("_")

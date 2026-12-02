@@ -27,18 +27,27 @@ class EspConfigError(RuntimeError):
     """machine.json 缺 esp_idf_path 或目录不存在 — 友好报错不裸 traceback"""
 
 
-def resolve_idf_path() -> str:
-    m = load_machine()
-    path = m.get("esp_idf_path", "")
+def resolve_idf_path(override: str | None = None) -> str:
+    """解析 IDF 根目录: 工程 `idf.path` 优先, 否则 machine.json `esp_idf_path`.
+
+    F-263: 不同工程可能钉不同 IDF 大版本 (s3-xiaozhi 依赖 idf>=5.5.2), 全局键
+    不能为单个工程改——override 来自 .workbench/config.json 的 `idf.path`。
+    """
+    path = (override or "").strip()
+    if not path:
+        path = load_machine().get("esp_idf_path", "")
     if not path or not os.path.isdir(path):
         raise EspConfigError(
-            f"machine.json esp_idf_path 未配置或目录不存在: {path!r} — "
-            "真机构建/烧录前请填入 ESP-IDF 根目录绝对路径")
+            f"esp_idf_path 未配置或目录不存在: {path!r} — "
+            "真机构建/烧录前请填入 ESP-IDF 根目录绝对路径"
+            "（machine.json esp_idf_path，或工程 .workbench/config.json 的 idf.path）")
     return path
 
 
-def _idf_env() -> dict:
-    """子进程 env: IDF_TOOLS_PATH 指到 machine.json 的 esp_tools_dir.
+def _idf_env(tools_path: str | None = None) -> dict:
+    """子进程 env: IDF_TOOLS_PATH 默认指 machine.json 的 esp_tools_dir.
+
+    F-263: 工程 `idf.tools_path` 优先 (IDF 大版本必须与 idf.path 配套)。
 
     export.ps1 找不到工具会去默认 %USERPROFILE%\\.espressif 兜底——装在哪
     就必须告诉它去哪找, 键缺省时不注入 (回落 IDF 官方默认)。"""
@@ -48,20 +57,24 @@ def _idf_env() -> dict:
     # ("MSys/Mingw is not supported")——清除这些标记, 保证原生态激活。
     for _k in [k for k in env if k.upper().startswith(("MSYSTEM", "MSYS", "MINGW"))]:
         env.pop(_k)
-    tools = load_machine().get("esp_tools_dir", "")
+    tools = (tools_path or "").strip() or load_machine().get("esp_tools_dir", "")
     if tools:
         env["IDF_TOOLS_PATH"] = tools
     return env
 
 
 def run_idf(ps_commands: list[str], timeout: int, workspace: str,
-            *, _run=subprocess.run) -> dict:
+            *, idf_path: str | None = None, tools_path: str | None = None,
+            _run=subprocess.run) -> dict:
     """在 export.ps1 环境里顺序执行 PowerShell 命令串.
+
+    F-263: `idf_path` / `tools_path` 为工程级覆盖 (缺省回落 machine.json),
+    保证同一台机器上不同工程可以钉不同 IDF 大版本。
 
     导出脚本失败不单独拦——下一条命令必炸且报错更具体。
     返回 {status, returncode, output} (output = stdout+stderr 合并) 或
     超时 {status:"error", message}。_run 注入点供 host 单测。"""
-    idf = resolve_idf_path()
+    idf = resolve_idf_path(idf_path)
     export = os.path.join(idf, "export.ps1").replace("\\", "/")  # PS 单引号不吃反斜杠转义
     export = export.replace("'", "''")  # PS 单引号串内 ' 只能翻倍转义 (Task 2 审查裁决)
     parts = [f". '{export}'"]
@@ -73,7 +86,7 @@ def run_idf(ps_commands: list[str], timeout: int, workspace: str,
     try:
         proc = _run(cmd, capture_output=True, text=True, encoding="utf-8",
                     errors="replace", timeout=timeout, cwd=workspace,
-                    env=_idf_env())
+                    env=_idf_env(tools_path))
     except subprocess.TimeoutExpired:
         return {"status": "error", "message": f"idf 子进程超时 ({timeout}s)"}
     return {"status": "ok" if proc.returncode == 0 else "error",
@@ -99,7 +112,8 @@ def step_build_idf(config: dict, rebuild: bool = False,
     cfg = (config or {}).get("idf", {}) or {}
     commands = (["idf.py fullclean"] if rebuild else []) + ["idf.py build"]
     run = run_idf_(commands, timeout=int(cfg.get("build_timeout", 900)),
-                   workspace=ws)
+                   workspace=ws,
+                   idf_path=cfg.get("path"), tools_path=cfg.get("tools_path"))
     output = run.get("output", "")
 
     log_dir = os.path.join(ws, ".workbench", "build")
@@ -161,7 +175,8 @@ def _normalize_chip(chip) -> str:
 
 
 def step_flash_esptool(flash_cfg: dict, workspace: str | None = None,
-                       *, _run_idf=None) -> dict:
+                       *, idf_cfg: dict | None = None,
+                       _run_idf=None) -> dict:
     """flash.backend=esptool (F-174): 经 idf.py -p <port> flash 烧录.
 
     选 idf.py flash 而非手拼 esptool write_flash 地址表: flash_args 由构建
@@ -169,6 +184,7 @@ def step_flash_esptool(flash_cfg: dict, workspace: str | None = None,
     结束自带 --after hard_reset, capture 段仍显式再复位一次 (确定性起点)。"""
     run_idf_ = _run_idf or run_idf
     ws = workspace or os.getcwd()
+    idf = idf_cfg or {}
     port = (flash_cfg.get("port") or "").strip()
     if not port:
         return {"status": "error", "backend": "esptool",
@@ -177,7 +193,8 @@ def step_flash_esptool(flash_cfg: dict, workspace: str | None = None,
     if port_err:
         return {"status": "error", "backend": "esptool", "message": port_err}
     run = run_idf_([f"idf.py -p {port} flash"],
-                   timeout=int(flash_cfg.get("timeout", 300)), workspace=ws)
+                   timeout=int(flash_cfg.get("timeout", 300)), workspace=ws,
+                   idf_path=idf.get("path"), tools_path=idf.get("tools_path"))
     out = run.get("output", "")
     if run.get("status") == "ok":
         return {"status": "ok", "backend": "esptool", "stdout": out[-1000:]}
@@ -189,7 +206,8 @@ def step_flash_esptool(flash_cfg: dict, workspace: str | None = None,
 
 def step_capture_uart(timeout_s: int, cap_cfg: dict,
                       workspace: str | None = None,
-                      *, _run_idf=None, _reset_target=None) -> dict:
+                      *, idf_cfg: dict | None = None,
+                      _run_idf=None, _reset_target=None) -> dict:
     """capture.backend=uart (F-174): 复位进固件 → pyserial 定时采集.
 
     F-231: `cap_cfg["reset"]` 选择复位方式——`"esptool"`(默认, ESP32) /
@@ -215,6 +233,7 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
     """
     run_idf_ = _run_idf or run_idf
     ws = workspace or os.getcwd()
+    idf = idf_cfg or {}
     resolved = resolve_port(cap_cfg.get("port"))
     if "error" in resolved:
         return {"status": "error", "method": "uart", "error": resolved["error"]}
@@ -256,11 +275,16 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
         # 复位兼探活用 esptool 只读命令。控制者裁决: 用下划线形式 chip_id + hard_reset
         # —— IDF 5.4 自带 esptool v4.x 的 --after 只认下划线 (真机首跑报 "invalid
         # choice: 'hard-reset'"); pip 装的 v5 仍收下划线 (仅弃用警告), 故下划线是
-        # 两版通吃的安全集。若 PATH 只有 esptool.py 入口报 "not recognized", 换
-        # `esptool.py ...` (Task 7 现场定; 单测 mock run_idf 不受影响)。
+        # 两版通吃的安全集。F-262 起入口固定 `python -m esptool` (见下)。
         if reset_mode == "esptool":
-            reset = run_idf_([f"esptool --chip {chip} -p {port} --after "
-                              f"hard_reset chip_id"], timeout=30, workspace=ws)
+            # F-262: 不用 `esptool` 控制台入口——本机 IDF venv 的 esptool.exe
+            # 垫片静默 rc=1/零输出 (--help 也一样), 而 `python -m esptool`
+            # 同环境正常。export.ps1 已把 venv 的 python 前置到 PATH。
+            reset = run_idf_([f"python -m esptool --chip {chip} -p {port} "
+                              f"--after hard_reset chip_id"],
+                             timeout=30, workspace=ws,
+                             idf_path=idf.get("path"),
+                             tools_path=idf.get("tools_path"))
             if reset.get("status") != "ok":
                 return {"status": "error", "method": "uart",
                         "error": ("复位失败 (端口被占/板子未上电?): "

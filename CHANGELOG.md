@@ -37,7 +37,7 @@
   **注**: 0.8 封袋注记「41 处 SHA 引用零可达」是**本地**口径（重写后本地对象已删），
   远端不成立——以本条实测为准。
 
-- **F-262 (fix-pending, 采集): IDF 环境 `esptool.exe` 静默退出 1，`capture.reset=esptool` 必红 — esp32s3-hello 板载 USB-JTAG 首跑踩中**（2026-12-02，**未改码**）:
+- **F-262 (fix, 采集): IDF 环境 `esptool.exe` 静默退出 1，`capture.reset=esptool` 必红 — 复位命令改走 `python -m esptool`**（2026-12-02，**已修**）:
   **现象**: esp32s3-hello 换到板载 USB-JTAG（COM4）后，全链在 `[4] Capture` 报
   `复位失败 (端口被占/板子未上电?)`，错误尾巴只有 export.ps1 的激活日志；
   `--no-build --no-flash` 同样复现，排除构建/烧录。
@@ -48,9 +48,28 @@
   **本轮处置（工程侧，非工具侧）**: esp32s3-hello 的 `.workbench/config.json` 置
   `capture.reset: "none"`（flash 本身以 hard reset 收尾），全链 PASS：75 行、3/3、51.8s；
   配置变更入工程仓。
-  **未做**: toolkit 未改码。根治候选 = 复位命令改 `python -m esptool`，或 exe 非零时回退；
-  需补 host 用例（命令形态 + 回退分支）。影响面：本机所有 `capture.reset=esptool` 的
-  ESP 工程；esp32-hello 本轮未上板，未复现。
+  **修复（2026-12-02 收工前补）**: `esp_runtime.step_capture_uart` 的复位命令由
+  `esptool ...` 改为 `python -m esptool ...`（export.ps1 已把 venv 的 python 前置到
+  PATH）；新增用例 `test_esptool_reset_uses_python_module_entry` 钉住命令形态。
+  工程侧 esp32s3-hello 可改回 `capture.reset=esptool`（缺省值），不再需要 `none` 兜底。
+  影响面：本机所有 `capture.reset=esptool` 的 ESP 工程；esp32-hello 待上板复验。
+
+- **F-263 (feat, 构建): 工程级 IDF 覆盖 `idf.path` / `idf.tools_path` — 一台机器跑两个 IDF 大版本**（本条即记账 commit）:
+  **背景**: s3-xiaozhi 依赖 `78/esp-ml307 3.6.5` / `78/uart-eth-modem 0.3.5`，要求
+  `idf>=5.5.2`；`machine.json esp_idf_path` 指向 v5.4.4（esp32s3-hello 等按它验过，
+  不能全局改），原 `resolve_idf_path()` 只读全局键 → CMake 阶段版本求解失败。
+  **改动**: `resolve_idf_path(override=None)` / `_idf_env(tools_path=None)` /
+  `run_idf(..., idf_path=, tools_path=)` 三处接工程覆盖；`step_build_idf` /
+  `step_flash_esptool` / `step_capture_uart` 从 `.workbench/config.json` 的
+  `idf.path` / `idf.tools_path` 透传；`verify.py` 两个调用点补 `idf_cfg`。
+  **缺省仍回落 machine.json，存量工程零变化。**
+  **工程侧**: `s3-xiaozhi/.workbench/config.json` 置 5.5 两键，端口 COM3→COM4。
+  **验证（host）**: 新增 6 条用例（export 脚本选择 / tools 覆盖 / build·flash·capture
+  透传 / 复位命令形态）；全量 `python -m pytest -q` → **2361 passed, 4 skipped**。
+  **验证（真机，构建已证 / 烧录待复测）**: 经工具链 `step_build_idf` 实跑 s3-xiaozhi：
+  IDF 5.5.4、0 error / 3 warning、产出 `build/xiaozhi.bin` 2.6MB；
+  随后 `step_flash_esptool` 因 **COM4 消失**（板子被拔/未枚举，`Could not open COM4`）
+  失败——环境原因，非代码。复测：插回板子后跑 `verify.py --project <workspace>/robot-platform/s3-xiaozhi`。
 
 ## 0.12 — 2026-12-02（物理检查清单闸 · 故障路径静态闸与故障注入模板 · hw-smoke 真机 CI 首跑全绿 · RTT 静默显式化 · Renode I2C 从机 spike · MCP SDK 版本闸）
 

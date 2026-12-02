@@ -81,6 +81,23 @@ class RunIdfTests(unittest.TestCase):
         self.assertEqual(env.get("KEEP_ME"), "k")   # 非 MSYS 系键不误伤
 
 
+    def test_project_idf_path_override_used_for_export(self):
+        # F-263: 工程 idf.path 优先于 machine.json
+        fake, seen = self._fake_run()
+        with mock.patch.object(esp_runtime, "_idf_env", return_value={}):
+            esp_runtime.run_idf(["idf.py build"], 900, r"W:", _run=fake,
+                                idf_path=os.getcwd())
+        script = seen["cmd"][-1]
+        self.assertIn(". '" + os.getcwd().replace("\\", "/") + "/export.ps1'", script)
+
+    def test_project_tools_path_override_wins(self):
+        # F-263: 工程 idf.tools_path 优先于 machine.json esp_tools_dir
+        with mock.patch.object(esp_runtime, "load_machine",
+                               return_value={"esp_tools_dir": "T_DEFAULT"}):
+            env = esp_runtime._idf_env("T_PROJECT")
+        self.assertEqual(env["IDF_TOOLS_PATH"], "T_PROJECT")
+
+
 class ResolveIdfPathTests(unittest.TestCase):
     def test_missing_key_raises(self):
         with mock.patch.object(esp_runtime, "load_machine", return_value={}):
@@ -97,6 +114,13 @@ class ResolveIdfPathTests(unittest.TestCase):
         with mock.patch.object(esp_runtime, "load_machine",
                                return_value={"esp_idf_path": os.getcwd()}):
             self.assertEqual(esp_runtime.resolve_idf_path(), os.getcwd())
+
+
+    def test_override_takes_precedence(self):
+        # F-263: 工程级覆盖不受 machine.json 影响
+        with mock.patch.object(esp_runtime, "load_machine",
+                               return_value={"esp_idf_path": r"Q:\nope"}):
+            self.assertEqual(esp_runtime.resolve_idf_path(os.getcwd()), os.getcwd())
 
 
 class PanicMarkerTests(unittest.TestCase):
@@ -172,6 +196,20 @@ class StepBuildIdfTests(unittest.TestCase):
             esp_runtime.step_build_idf({}, rebuild=True, workspace=ws, _run_idf=spy)
         self.assertEqual(seen[0], ["idf.py fullclean", "idf.py build"])
 
+    def test_idf_overrides_threaded_to_run_idf(self):
+        # F-263: 工程的 idf.path / idf.tools_path 传给 run_idf
+        seen = {}
+        def spy(cmds, **kw):
+            seen.update(kw)
+            return {"status": "ok", "returncode": 0, "output": "Done\n"}
+        with tempfile.TemporaryDirectory() as td:
+            ws = self._ws(td)
+            esp_runtime.step_build_idf(
+                {"idf": {"path": r"D:\idf55", "tools_path": r"D:\tools55"}},
+                workspace=ws, _run_idf=spy)
+        self.assertEqual(seen.get("idf_path"), r"D:\idf55")
+        self.assertEqual(seen.get("tools_path"), r"D:\tools55")
+
 
 class StepFlashEsptoolTests(unittest.TestCase):
     def test_port_required(self):
@@ -199,6 +237,20 @@ class StepFlashEsptoolTests(unittest.TestCase):
         self.assertEqual(r["status"], "error")
         self.assertIn("COM9", r["message"])
         self.assertIn("could not open port", r["stderr"])
+
+
+    def test_idf_cfg_threaded_to_run_idf(self):
+        # F-263: 烧录同样吃工程级 IDF 覆盖
+        seen = {}
+        def spy(cmds, **kw):
+            seen.update(kw)
+            return {"status": "ok", "returncode": 0, "output": ""}
+        esp_runtime.step_flash_esptool(
+            {"port": "COM4"}, workspace=r"W:",
+            idf_cfg={"path": r"D:\idf55", "tools_path": r"D:\tools55"},
+            _run_idf=spy)
+        self.assertEqual(seen.get("idf_path"), r"D:\idf55")
+        self.assertEqual(seen.get("tools_path"), r"D:\tools55")
 
 
 class StepCaptureUartTests(unittest.TestCase):
@@ -534,3 +586,30 @@ class StepCaptureUartResetModeTests(unittest.TestCase):
                                                   "message": "SWD 断"})
         self.assertEqual(r["status"], "error")
         self.assertIn("复位失败", r["error"])
+
+    def test_esptool_reset_uses_python_module_entry(self):
+        # F-262: esptool.exe 垫片可能静默失败, 复位固定走 python -m esptool
+        seen = []
+        def spy(cmds, **kw):
+            seen.append((cmds, kw))
+            return {"status": "error", "message": "mock reset fail"}
+        r = esp_runtime.step_capture_uart(
+            5, {"port": "COM4", "settle_sec": 0}, workspace="W:", _run_idf=spy)
+        self.assertEqual(r["status"], "error")
+        cmd = seen[0][0][0]
+        self.assertTrue(cmd.startswith("python -m esptool "), cmd)
+        self.assertIn("--chip esp32s3", cmd)
+        self.assertIn("hard_reset chip_id", cmd)
+
+    def test_reset_threads_idf_cfg(self):
+        # F-263: 复位命令同样吃工程级 IDF 覆盖
+        seen = {}
+        def spy(cmds, **kw):
+            seen.update(kw)
+            return {"status": "error", "message": "x"}
+        esp_runtime.step_capture_uart(
+            5, {"port": "COM4", "settle_sec": 0}, workspace="W:",
+            idf_cfg={"path": r"D:\idf55", "tools_path": r"D:\tools55"},
+            _run_idf=spy)
+        self.assertEqual(seen.get("idf_path"), r"D:\idf55")
+        self.assertEqual(seen.get("tools_path"), r"D:\tools55")

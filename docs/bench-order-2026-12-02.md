@@ -41,8 +41,8 @@
 ## 2. 前置（不接板，5 分钟）
 
 ```bash
-python D:/claude/tools/cc-ops/hw_preflight.py
-python D:/claude-embed/embedded-toolkit/scripts/verify.py --doctor --strict
+python <d-claude-root>/tools/cc-ops/hw_preflight.py
+python <toolkit>/scripts/verify.py --doctor --strict
 ```
 
 - preflight 末行 `RESULT: clear to open a hardware session` = 通过。
@@ -70,10 +70,10 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --doctor --strict
 - 基线：该板 2026-10-29 已真机验过（`docs/board-notes.md`），本次主要是确认接线没变。
 
 ```bash
-python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-embed/hw-projects/ch32v307-hello
+python <toolkit>/scripts/verify.py --project <workspace>/hw-projects/ch32v307-hello
 # 期望被拦：exit 1、<1s、打印 7 条、构建未启动
-python D:/claude-embed/embedded-toolkit/scripts/physical_checklist.py --project D:/claude-embed/hw-projects/ch32v307-hello --attest --note "对照 docs/board-notes.md 接线节 + 实物：J2 跳线帽在位、Type-C 单线、PA9/PA10 到 J2 pin10/12"
-python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-embed/hw-projects/ch32v307-hello
+python <toolkit>/scripts/physical_checklist.py --project <workspace>/hw-projects/ch32v307-hello --attest --note "对照 docs/board-notes.md 接线节 + 实物：J2 跳线帽在位、Type-C 单线、PA9/PA10 到 J2 pin10/12"
+python <toolkit>/scripts/verify.py --project <workspace>/hw-projects/ch32v307-hello
 # 期望 PASS：BOOT/CHIPID/SYSCLK 横幅，6s 采集窗
 ```
 
@@ -84,7 +84,7 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
 - 基线：2026-11-01 同一命令三连绿（`docs/board-notes.md`），4 条期望 pass。
 
 ```bash
-python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-embed/hw-projects/ch32v307-rtc
+python <toolkit>/scripts/verify.py --project <workspace>/hw-projects/ch32v307-rtc
 # 期望被拦 → 核对 → attest → 再 verify，期望 BOOT-01/BKP-01/RTC-01/FR-SAFE-01 全 pass
 ```
 
@@ -96,7 +96,7 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
 - 基线：2026-11-01 三连绿、7/7（`docs/board-notes.md`）。
 
 ```bash
-python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-embed/hw-projects/ch32v307-selftest
+python <toolkit>/scripts/verify.py --project <workspace>/hw-projects/ch32v307-selftest
 # 期望被拦 → 核对 → attest → 再 verify，期望 7 条全 pass
 ```
 
@@ -114,7 +114,7 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
 - 基线：2026-11-02 A 批 3/3 PASS（`docs/board-notes.md`）。
 
 ```bash
-python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-embed/hw-projects/ch32v307-envmon
+python <toolkit>/scripts/verify.py --project <workspace>/hw-projects/ch32v307-envmon
 # 期望被拦 → 三步测量 → 接线确认后 attest → 再 verify
 # 期望：A 批 3 条 pass；B 批 2 条按 DHT 实际状态（修好前红）
 ```
@@ -139,7 +139,7 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
 - 核对要点：`USB-1` 数据线、`DL-1` 下载模式。
 
 ```bash
-python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-embed/hw-projects/esp32-hello
+python <toolkit>/scripts/verify.py --project <workspace>/hw-projects/esp32-hello
 # 期望被拦 → 核对 → attest → 再 verify；console 走 UART0@115200
 ```
 
@@ -150,7 +150,7 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
 - 基线：2026-10-25 checkpoint `ok`（main 分支）。
 
 ```bash
-python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-embed/hw-projects/esp32s3-hello
+python <toolkit>/scripts/verify.py --project <workspace>/hw-projects/esp32s3-hello
 ```
 
 ## 5. 工位 C：STM32F103 button-toggle（ST-Link + RTT）
@@ -164,7 +164,7 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
 - 基线：2026-10-25 checkpoint 五步全 `ok`（master）。
 
 ```bash
-python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-embed/hw-projects/stm32f103-button-toggle
+python <toolkit>/scripts/verify.py --project <workspace>/hw-projects/stm32f103-button-toggle
 # 期望被拦 → 核对 → attest → 再 verify，期望 FR-SYS-01/FR-KEY-01 pass
 ```
 
@@ -209,8 +209,8 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
 ## 附：命令速查
 
 ```bash
-TK=D:/claude-embed/embedded-toolkit
-P=D:/claude-embed/hw-projects
+TK=<toolkit>
+P=<workspace>/hw-projects
 
 # 看闸状态（rc=1 未确认 / rc=0 已确认或未配置）
 python $TK/scripts/physical_checklist.py --project $P/<工程> --check; echo rc=$?
