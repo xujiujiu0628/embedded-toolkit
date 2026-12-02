@@ -178,7 +178,7 @@ python D:/claude-embed/embedded-toolkit/scripts/verify.py --project D:/claude-em
 | # | 工程 | 条目 | 拦(rc=1) | 核对 | attest | verify | 备注 |
 |---|---|---|---|---|---|---|---|
 | A1 | ch32v307-hello | 7 | ✅ 12-02 | ✅ | ✅ | ✅ PASS 3/3 17.7s | 12-02 完成 |
-| A2 | ch32v307-rtc | 8 | ✅ 12-02 | ☐ | ☐ | ☐ | LSE→LSI 是预期 |
+| A2 | ch32v307-rtc | 8 | ✅ 12-02 | ✅ | ✅ | ✅ PASS 4/4 16.9s | 12-02 完成；清单订正 LSE-1/BAT-1 |
 | A3 | ch32v307-selftest | 8 | ✅ 12-02 | ☐ | ☐ | ☐ | 末尾 WWDG 复位是设计内 |
 | A4 | ch32v307-envmon | 11 | ✅ 12-02 | ☐ | ☐ | ☐ | DHT 修好前 verify 必红 |
 | B1 | esp32-hello | 8 | ✅ 12-02 | ☐ | ☐ | ☐ | 上次 fail，勿预设绿 |
