@@ -373,16 +373,33 @@ def tool_input_schema(tool_name: str) -> dict:
 # ── MCP SDK 胶水 (可选依赖, 缺失时给可行动的报错) ─────────────────────────
 
 def try_import_sdk() -> tuple[bool, str]:
-    """探测 MCP SDK。缺失时返回可行动的报错文案 (machine.json 回退警告
-    同款诚实化风格)。"""
+    """探测 MCP SDK。缺失或版本不兼容时返回可行动的报错文案 (machine.json
+    回退警告同款诚实化风格)。
+
+    F-256: 只探测 `import mcp` 不够——mcp 2.x 移除了 `Server.list_tools`
+    装饰器 (本机 mcp 2.3.0 实测: `dir(Server)` 只剩 add_request_handler /
+    create_initialization_options / run 等)，import 成功但 build_server 会在
+    第一个装饰器处 AttributeError。把版本不兼容提前到探测层，报错要能直接
+    指向装法，而不是让 server 起来再崩。
+    """
     try:
         import mcp  # noqa: F401
-        return True, ""
     except ImportError:
         return False, (
             "MCP SDK 未安装 — 本 server 是唯一需要它的组件。\n"
             "  安装: pip install -r requirements-mcp.txt\n"
             "  (工具库其余功能零第三方依赖, 不受影响; CLI 用法见 README)")
+    try:
+        from mcp.server import Server
+    except ImportError:
+        Server = None
+    if Server is None or not hasattr(Server, "list_tools"):
+        return False, (
+            "MCP SDK 版本不兼容 — 本 server 依赖 mcp 1.x 的 "
+            "Server.list_tools/call_tool 装饰器 API。\n"
+            "  已装版本没有该 API (mcp 2.x 实测已移除)。\n"
+            "  安装: pip install -r requirements-mcp.txt (requirements 已钉 <2)")
+    return True, ""
 
 
 def build_server():

@@ -1,3 +1,6 @@
 # MCP server 专用依赖 (scripts/mcp_server.py) — 仅 MCP 接入需要。
 # 工具库其余功能 (verify/lint/gen/lookup/audit/...) 全部零第三方依赖。
-mcp>=1.0
+# F-256: 钉 <2——mcp 2.x 移除了 Server.list_tools/call_tool 装饰器 API
+# (2026-12-02 本机 mcp 2.3.0 实测)，build_server 会在装饰器处 AttributeError。
+# try_import_sdk 会提前报「版本不兼容」，不会等到 server 起来再崩。
+mcp>=1.0,<2
