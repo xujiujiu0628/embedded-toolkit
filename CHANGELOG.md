@@ -52,7 +52,8 @@
 > evidence=hardware_validated**（工程仓 tag v0.11 @ `66e0034`，版本线与工具库
 > 独立；记录 `.workbench/releases/v0.11.json`）。F-249 的 FR-ALERT-01 在本地
 > （11-17）与 hw-smoke CI（run `44230680308`，11-18 exit 0）两侧真机确认。
-> 未验证（如实分层）: F-254/F-255 的两工程真机（只经 host 替身与静态闸）；
+> 未验证（如实分层）: F-255 的两工程真机（只经 host 替身与静态闸）——F-254 已于
+> 11-18 真机 A/B 验证，见该条；
 > Renode 时钟拉伸不可测；F-253 的 RTT 环指针自动修复未做。
 
 - **F-247 (ci, 补账): hw-smoke 真机 runner 启用两笔 — machine.json 注入 + 自托管 runner 改用本机 Python**:
@@ -226,7 +227,13 @@
   **工具侧**: `.github/workflows/hw-smoke.yml` 的 fault_lint 步骤升级 `--strict`
   —— 本机对 adc-oled 实测 `0 error / 0 warn`、`--strict` rc=0。
   **验证**: host 用例 9/9；`make` 0 warning；`tests/test_workflows_valid.py` 3 例通过。
-  **未验证**: adc-oled 真机 —— 板不在手边，超时路径只经 host 替身验证。
+  **真机 A/B（2026-11-18，回填）**: 用临时副本注入强制超时（`inject_ok_count>=5` 后
+  `return -1`），同一注入固件只换 `main.c` 做 A/B —— **改动前**: `[ADC] timeout, hold last`
+  与 `ADC raw=3450 mv=2780 (2.78 V)` 交替出现，陈旧值满足 `FR-ADC-02`；**改动后**: 仅
+  `timeout` 行，零条 `ADC raw=`、零条 `ALERT HIGH`。收尾重烧正式固件后正常路径
+  **5/5 PASS**。方法与原始输出见 `stm32f103-adc-oled/README.md`「故障路径：ADC 超时怎么验」
+  （记录 commit `ba24a12`，2026-11-18）。注入代码不入库；拔 PA5 抽头验不出来（只是悬空
+  漂移码值，转换仍成功），必须注入 EOC 不来。
 
 - **F-255 (feat, 故障路径): fault_lint R1 覆盖 ADC 层 — 「闸看不见被测代码」收口**（`4f4c2ca`）:
   **发现**: 2026-11-18 对 adc-oled 做无上下文审计（`tools/audit-contract` 三值
