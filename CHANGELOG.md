@@ -8,6 +8,20 @@
 > 口径: v0.12 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
 
+- **F-260 (ci, flake): `test_pump_drains_without_blocking_writer` 在 coverage-gate 抖动一次 — ready 15s 超时，rerun 通过**（本条即记账 commit）:
+  **现象**: v0.12 封袋后首跑 CI run `46831084103`，coverage-gate job 单红：
+  `test_openocd_startup_wait.StderrPumpDrainTests.test_pump_drains_without_blocking_writer`
+  的 `self.assertTrue(ready)` 为 False —— 15s 内没等到子进程 stderr 的
+  `Listening on port 3333` 行；同 run 其余 8 个 job 绿、本地同测试通过
+  （全量 2354 passed）。
+  **处置**: `gh run rerun 46831084103 --failed` 后 coverage-gate 绿、run 结论
+  success；tag 与 Release 按「九 job 全绿」落，Release 正文如实写明 rerun。
+  **未做**: 未定位根因（怀疑覆盖率插桩下子进程启动 + 管道排空在负载下变慢，
+  15s 窗偏紧）；**只出现一次，不据此改阈值**——按量化纪律，单次数据不下
+  结论，复现第二次再处置。
+  **复测**: `python -m pytest tests/test_openocd_startup_wait.py -q`（本地）与
+  `gh run rerun <id> --failed`（CI）。
+
 ## 0.12 — 2026-12-02（物理检查清单闸 · 故障路径静态闸与故障注入模板 · hw-smoke 真机 CI 首跑全绿 · RTT 静默显式化 · Renode I2C 从机 spike · MCP SDK 版本闸）
 
 > 封袋定义: 自 v0.11 标签（commit 16e3c0b, 2026-11-02）之后落入本账本的
