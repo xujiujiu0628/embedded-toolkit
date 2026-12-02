@@ -22,6 +22,21 @@
   **复测**: `python -m pytest tests/test_openocd_startup_wait.py -q`（本地）与
   `gh run rerun <id> --failed`（CI）。
 
+- **F-261 (docs, 隐私收口): v0.7 Support purge 状态核查 + 裁定接受残留；runner 名 5 位后缀占位化**（本条即记账 commit）:
+  **核查（2026-12-02）**: 用 `gh api` 按 09-28 重写 map 的旧 SHA 探测——`005379b…` /
+  `05c9f2f…` 仍返 `200 OK`，伪 SHA 返 `422`（排除误判），即 GitHub 侧旧对象仍可达、
+  **Support purge 从未发生**。抽查旧对象内容：仅到本机目录名级别
+  （`<d-claude-root>\vendor\…`、`<python>\python.exe`、`<local-workspace>\…`），
+  author 邮箱早在 09-01 已洗成 `@users.noreply.github.com`，差异 blob 与旧 CHANGELOG
+  中本机用户名计数 0——**无凭证、无邮箱**。
+  **裁定（维护者 2026-12-02，选项 B）**: 接受残留，不做 Support purge（内容已无凭证/
+  邮箱，继续追收益低）。本条即销账记录，不再列为待办。
+  **顺带（选项 C）**: 当前 `CHANGELOG` F-249 条目里的 runner 名把本机 5 位数字后缀再次
+  写公开（`926f435` 引入），已中性化为 `desk-<uid>`（账目零删承诺不变，仅片段占位；
+  原文以 git 历史 `926f435` 为锚）。runner 本身不改名（避免重新 config 致短暂掉线）。
+  **注**: 0.8 封袋注记「41 处 SHA 引用零可达」是**本地**口径（重写后本地对象已删），
+  远端不成立——以本条实测为准。
+
 ## 0.12 — 2026-12-02（物理检查清单闸 · 故障路径静态闸与故障注入模板 · hw-smoke 真机 CI 首跑全绿 · RTT 静默显式化 · Renode I2C 从机 spike · MCP SDK 版本闸）
 
 > 封袋定义: 自 v0.11 标签（commit 16e3c0b, 2026-11-02）之后落入本账本的
@@ -90,7 +105,7 @@
   `ADC raw=4079 mv=3287` / `ALERT HIGH mv=3287`。
   说明契约与固件都对，此前唯一的红确实是缺物理输入。
   **2026-11-18 CI dispatch 实跑（run `44210548997`）**: runner 重新注册（agentId 22,
-  `desk-34354` online）+ 仓库变量迁到 `<d-claude-root>\...` 后，hw-smoke 首次
+  `desk-<uid>` online）+ 仓库变量迁到 `<d-claude-root>\...` 后，hw-smoke 首次
   从 checkout 一路跑到 verify：`doctor --strict` / Provision machine.json /
   `fault_lint --strict` 全绿。**唯一红项仍是 FR-ALERT-01**：
   `pattern 未命中: 'ALERT HIGH mv=(\d+)'`，采集窗内无人值守旋 PA5 —— 与 B 的
