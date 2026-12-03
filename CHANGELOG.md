@@ -239,6 +239,9 @@
   button-toggle 8；各工程仓分别提交（`8a70b6a`/`eb07621`/`6f5dc08`/`8abb8e6`/
   `c14ab5f`/`b7997f5`/`2b06a40`/`3e36897`）。verify 实跑：esp32-hello 与
   ch32v307-envmon 均在第 0 步被拦（约 0.5s，未构建）。
+  **墓碑（2026-12-03）**: 两工程仓署名规范化（全历史重写为 xujiujiu0628）后，
+  `c14ab5f` → `988e542`（esp32-hello）、`3e36897` → `203734d`（button-toggle），
+  旧 SHA 已不可解析；tree 逐枚相同、内容零差异。其余六个工程仓未动。
 
 - **F-252 (ci): hw-smoke 接入故障路径静态闸 — 烧板之前先过 R1-R3**（`7f03c47`）:
   **落点**: `.github/workflows/hw-smoke.yml` 在 doctor 之后、真机 verify 之前插入

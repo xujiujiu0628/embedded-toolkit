@@ -132,7 +132,8 @@ python $TK\scripts\verify.py --project $P
 
 ## 5. 两条现状提醒
 
-1. **两个工程仓本地各领先远端 1 个 commit**（11-17 的物理清单提交 `c14ab5f` / `3e36897`
-   未推）。上板不需要推；收尾时一并决定。
+1. **两个工程仓已在 2026-12-03 推送并规范化署名**：11-17 的物理清单提交已上远端
+   （esp32-hello 新 HEAD `988e542`、button-toggle `203734d`；全历史由
+   `Claude Code <embedded-dev@local>` 重写为 xujiujiu0628，tree 零差异，旧 SHA 不再解析）。
 2. B1 完成后，若 F-262 真机通过，可把 `esp32s3-hello` 的 `"reset": "none"` 改回缺省，
    少一处临时兜底——这一步单列，别和 B1 混在同一次改动里。
