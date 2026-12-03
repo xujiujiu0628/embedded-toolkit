@@ -22,8 +22,8 @@
 ## 1. 开工前（不接板，5 分钟）
 
 ```powershell
-python D:\claude\tools\cc-ops\hw_preflight.py
-python D:\claude-embed\embedded-toolkit\scripts\verify.py --doctor --strict
+python <d-claude-root>\tools\cc-ops\hw_preflight.py
+python <toolkit>\scripts\verify.py --doctor --strict
 ```
 
 - preflight 末行 `RESULT: clear to open a hardware session` = 通过。
@@ -59,8 +59,8 @@ python D:\claude-embed\embedded-toolkit\scripts\verify.py --doctor --strict
 ### 2.3 命令（三步）
 
 ```powershell
-$TK = "D:\claude-embed\embedded-toolkit"
-$P  = "D:\claude-embed\hw-projects\esp32-hello"
+$TK = "<toolkit>"
+$P  = "<workspace>\hw-projects\esp32-hello"
 
 # 1) 先确认闸会拦：期望 rc=1、<1s、打印 8 条、构建未启动
 python $TK\scripts\verify.py --project $P
@@ -80,7 +80,7 @@ python $TK\scripts\verify.py --project $P
 |---|---|
 | 无 COM 口 | 数据线 → 驱动（CH340/CP210x）→ 下载模式 |
 | esptool connect 失败 | 按住 BOOT 再点 EN 进下载模式；再看端口是否被别的工具占 |
-| 构建失败 | `machine.json` 的 `esp_idf_path` 指向 `D:\toolchains\vendor\esp-idf`（v5.4.4）；本工程不要求 5.5 |
+| 构建失败 | `machine.json` 的 `esp_idf_path` 指向 `<toolchains>\vendor\esp-idf`（v5.4.4）；本工程不要求 5.5 |
 | 采集空 | 波特率 115200；串口线是否接在 UART0（TX/RX 交叉） |
 
 ## 3. C1：stm32f103-button-toggle
@@ -97,8 +97,8 @@ python $TK\scripts\verify.py --project $P
 ### 3.2 命令（三步）
 
 ```powershell
-$TK = "D:\claude-embed\embedded-toolkit"
-$P  = "D:\claude-embed\hw-projects\stm32f103-button-toggle"
+$TK = "<toolkit>"
+$P  = "<workspace>\hw-projects\stm32f103-button-toggle"
 
 # 1) 期望 rc=1、<1s、打印 8 条
 python $TK\scripts\verify.py --project $P
