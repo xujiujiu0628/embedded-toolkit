@@ -217,6 +217,38 @@ class StderrPumpDrainTests(unittest.TestCase):
             if proc.stdout:
                 proc.stdout.close()
 
+    def test_eof_keeps_ready_line_when_consumer_absent(self):
+        """F-265: 进程写满队列后立即退出, EOF 腾位不得逐出队头就绪行。
+
+        旧实现 EOF 腾位用 `q.get_nowait()` 逐出**最旧**一行; 消费者缺席时
+        队头正是 Listening 行 —— 被逐出后 `wait_server_ready` 只能等满
+        timeout 返回 False (F-260 的症状同形)。本用例不消费, 等子进程
+        自然退出后统一排空, 确定性复现该路径 (40001 行 > maxsize=1000)。
+        """
+        proc = subprocess.Popen(
+            [sys.executable, "-c", self.CODE],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace")
+        try:
+            q = openocd_runtime._start_stderr_pump(proc)
+            self.assertIsNotNone(proc.wait(timeout=60))
+            lines = []
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                item = q.get(timeout=5)
+                if item is openocd_runtime._PUMP_EOF:
+                    break
+                lines.append(item)
+            self.assertTrue(
+                any("Listening on port 3333" in x for x in lines),
+                "EOF 腾位逐出了队头就绪行 (F-265 回归)")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            if proc.stderr:
+                proc.stderr.close()
+
     def test_startup_firehose_keeps_ready_line_alive(self):
         """F-166 根因钉: 启动爆发 (3x maxsize) 先于任何消费者时, 就绪行必须存活。
         旧"丢最旧"逐出策略在首批 >1000 行入队时把队头 Listening 行逐出,

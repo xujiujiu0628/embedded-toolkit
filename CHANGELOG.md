@@ -91,6 +91,22 @@
   **复测**: `gh api repos/xujiujiu0628/embedded-toolkit/actions/runners --jq '.runners[]|[.name,.status,.busy]'`；
   `Get-ScheduledTaskInfo -TaskName ActionsRunnerAutoStart`。
 
+- **F-265 (fix, 采集): stderr 泵 EOF 腾位逐出队头 — 就绪行丢失（F-260 症状同形，确定性复现）**（本条即记账 commit）:
+  **发现**: 复核 F-260（12-02 coverage-gate 单次 `test_pump_drains_without_blocking_writer`
+  15s 超时）时用真子进程（40001 行）确定性复现：消费者缺席 → 子进程写满队列后
+  退出 → 泵收尾 `q.get_nowait()` 逐出**队头**（正是 `Listening on port 3333`），
+  排空后 `has_ready=False`。旧注释「收尾路径, 无早期行风险」不成立。
+  **影响**: `wait_server_ready` 在「进程吐完就绪行后立即退出」形态下只能等满 timeout
+  返回 False；真 OpenOCD 常驻时不触发，故长期潜伏。
+  **修复**: EOF 腾位改为丢「最新」（`q.queue.pop()`，持 `q.mutex`），
+  与 F-166「丢最新」逐出策略同口径；队头就绪行保留。
+  **验证**: 新增 `test_eof_keeps_ready_line_when_consumer_absent`（红→绿：
+  修复前确定性失败，修复后通过）；`tests/test_openocd_startup_wait.py` 12 passed；
+  全量 2362 passed / 4 skipped / 528 subtests。
+  **F-260 关系（如实分层）**: 症状同形（ready 15s 超时）但**未证明**
+  12-02 那次即走此路径（CI 单次、无现场）；F-260 保持观察，不据此改阈值，
+  本条按独立缺陷修复。
+
 ## 0.12 — 2026-12-02（物理检查清单闸 · 故障路径静态闸与故障注入模板 · hw-smoke 真机 CI 首跑全绿 · RTT 静默显式化 · Renode I2C 从机 spike · MCP SDK 版本闸）
 
 > 封袋定义: 自 v0.11 标签（commit 16e3c0b, 2026-11-02）之后落入本账本的
