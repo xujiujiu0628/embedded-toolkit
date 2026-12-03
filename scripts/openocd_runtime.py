@@ -386,10 +386,16 @@ def _start_stderr_pump(proc: subprocess.Popen) -> "queue.Queue":
                     q.put_nowait(_PUMP_EOF)
                     break
                 except queue.Full:
-                    try:
-                        q.get_nowait()  # 腾位保 EOF 送达 (收尾路径, 无早期行风险)
-                    except queue.Empty:
-                        pass
+                    # F-265: 与 F-166 同口径 —— 腾位丢"最新"而非"最旧"。
+                    # 旧实现 `q.get_nowait()` 逐出队头; 进程写满队列后立即退出时,
+                    # 队头正是 Listening 就绪行 (确定性复现: 40001 行真子进程 +
+                    # 消费者缺席 → 就绪行被逐出), 表现为 wait_server_ready 等满
+                    # timeout 后返回 False (F-260 症状同形)。deque.pop() 取右端。
+                    with q.mutex:
+                        try:
+                            q.queue.pop()
+                        except IndexError:
+                            pass
 
     threading.Thread(target=_pump, daemon=True).start()
     return q
