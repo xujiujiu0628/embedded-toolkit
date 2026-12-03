@@ -71,6 +71,26 @@
   随后 `step_flash_esptool` 因 **COM4 消失**（板子被拔/未枚举，`Could not open COM4`）
   失败——环境原因，非代码。复测：插回板子后跑 `verify.py --project <workspace>/robot-platform/s3-xiaozhi`。
 
+- **F-264 (docs, 运维): 真机 runner 自启核验 — 持久化从「未拍板」转为「已落地并复核」**（本条即记账 commit）:
+  **背景**: F-249 条目里「自托管 runner 当前离线 / 持久化方案未拍板」是 11-18 当时口径
+  （原文已标「当时口径，已被上段取代」）。2026-12-02 17:13 本机配了登录计划任务，
+  但未入账；v0.12 对外通报仍沿用旧口径，需要一条可核的现状记录。
+  **核验（2026-12-03）**: 三条证据——
+  ① `gh api repos/xujiujiu0628/embedded-toolkit/actions/runners`: `desk-<uid>`
+  `status=online`、`busy=false`、labels `self-hosted/Windows/X64`，**单实例、无重复注册**；
+  ② 计划任务 `ActionsRunnerAutoStart`: 创建 2026-12-02 17:13:56，`State=Running`，
+  LastRun 2026-12-03 08:57:01，LastResult `267009`（`0x41301` = 任务正在运行，非错误码），
+  动作 `wscript.exe //B "D:\actions-runner\run-hidden.vbs"`（隐藏窗口，脚本内 30s 延迟）；
+  ③ 当日 listener 日志 `_diag/Runner_20261203-005709-utc.log`: `01:00:23Z Listening for Jobs`，
+  `01:23:40Z` 会话过期自动重建（正常自愈）；进程 `D:\actions-runner\bin\Runner.Listener.exe` 在场。
+  仓库变量三件齐全（`HW_RUNNER_READY=true` / `HW_VERIFY_PROJECT` / `HW_MACHINE_JSON`）。
+  **边界（如实分层）**: `online` 只证明能派活，不等于链路复验——`hw-smoke.yml` 仅
+  `workflow_dispatch`；上一次真机 job 仍是 11-18 run `44230680308`（worker 日志
+  `Job result after all job steps finish: Succeeded`），此后无 dispatch 记录。
+  复验需插 ST-Link + adc-oled 板，并在采集窗内把 PA5 旋过 3V。
+  **复测**: `gh api repos/xujiujiu0628/embedded-toolkit/actions/runners --jq '.runners[]|[.name,.status,.busy]'`；
+  `Get-ScheduledTaskInfo -TaskName ActionsRunnerAutoStart`。
+
 ## 0.12 — 2026-12-02（物理检查清单闸 · 故障路径静态闸与故障注入模板 · hw-smoke 真机 CI 首跑全绿 · RTT 静默显式化 · Renode I2C 从机 spike · MCP SDK 版本闸）
 
 > 封袋定义: 自 v0.11 标签（commit 16e3c0b, 2026-11-02）之后落入本账本的
