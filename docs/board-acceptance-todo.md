@@ -10,8 +10,13 @@
 > **21/21 PASS、`hardware_validated`**（工程仓 tag v0.11 @ `66e0034`，
 > 记录 `.workbench/releases/v0.11.json`）。adc-oled 的 FR-ALERT-01 在本地
 > （11-17）与 hw-smoke CI（run `44230680308`，11-18 exit 0）两侧真机确认。
-> **未完成**：§3 其余 8 个工程未对实物核对（清单已写、未 attest）；§1 的预检
-> 输出未入账，按未做处理。复选框按证据回填，无留档的不勾。
+> **2026-12-02 板窗跑批**：A1 ch32v307-hello（7 条，PASS 3/3 17.7s）、
+> A2 ch32v307-rtc（8 条，4/4 16.9s）、A3 ch32v307-selftest（8 条，7/7 20.3s）、
+> B2 esp32s3-hello（8 条，3/3 51.8s）四块走完「拦 → 核对 → attest → verify」；
+> **A4 ch32v307-envmon 维护者决定跳过**（DHT 未修，B 批必红）。
+> 结果逐条见 [`bench-order-2026-12-02.md`](bench-order-2026-12-02.md) §7。
+> **仍未完成**：B1 esp32-hello（待初代 ESP32/CH340 板）、C1 stm32f103-button-toggle
+> （待 ST-Link）；§1 的预检输出未入账，按未做处理。复选框按证据回填，无留档的不勾。
 
 ---
 
@@ -20,7 +25,7 @@
 | 项 | 判据 | 现状 |
 |---|---|---|
 | F-250 物理清单闸 | 被拦一次 → attest → 全链 PASS | ✅ 11-17 双向验证（564ms 拦 → attest → 放行） |
-| 清单内容 | 逐条与实物对得上（清单是按代码写的，没对过板） | ✅ mpu6050-oled 11 条已对；其余 8 工程未核对 |
+| 清单内容 | 逐条与实物对得上（清单是按代码写的，没对过板） | ✅ mpu6050-oled 11 条 + 12-02 四块（A1/A2/A3/B2）已对；剩 B1/C1 待板、A4 跳过、motor-speed 未到货 |
 | verify 全链回归 | 13/13（沿用 v0.10 基线） | ✅ 11-18 实跑 21/21（工程仓 v0.11 记录） |
 
 预期耗时：单板 15 分钟；9 板全过约 2 小时。
@@ -101,7 +106,7 @@
 
 ---
 
-## 3. 其余 8 个工程（按需，每个 10 分钟）
+## 3. 其余工程（按需，每个 10 分钟）
 
 统一动作：`verify`（应被拦）→ 核对清单 → `--attest` → `verify`（应放行）。
 
@@ -109,17 +114,17 @@
 > （2026-12-02 生成。已实测：8 个待核对工程的 `verify` 均 `rc=1`、Step 0 拦在
 > 构建之前；清单引脚事实已与代码逐条对照并订正 4 处 `source` 行号。）
 
-| 工程 | 该工程最容易翻车的一条 |
-|---|---|
-| ch32v307-envmon | DHT11 DATA→PB0，**起始前空闲即低 = 短地/接错脚**；HC-05 需 TX/RX 交叉（PA2→RXD、PA3←TXD，9600） |
-| ch32v307-rtc | LSE 不起振时固件**回退 LSI**——看到走 LSI 不是 bug |
-| ch32v307-selftest | IWDG 一旦启动关不掉，调试中途会被狗打断 |
-| ch32v307-hello | 日志串口接错 = 空捕获 |
-| esp32-hello | console 走 UART0@115200；USB 线要数据线 |
-| esp32s3-hello | S3 的 USB-JTAG 与 UART 是两条路，别混 |
-| stm32f103-adc-oled | ✅ 已验（FR-ALERT-01 本地 + hw-smoke CI 双侧真机，见 F-249） |
-| stm32f103-button-toggle | PA0 极性随接线漂移；PC13 LED **低电平点亮** |
-| stm32f103-motor-speed | ⚠️ **硬件未到货（pending-hardware）**；电机电源与 MCU 分供共地，STBY=PB12 须为高 |
+| 工程 | 状态 | 该工程最容易翻车的一条 |
+|---|---|---|
+| ch32v307-hello | ✅ 12-02（7 条 → PASS 3/3 17.7s） | 日志串口接错 = 空捕获 |
+| ch32v307-rtc | ✅ 12-02（8 条 → 4/4 16.9s；清单订正 LSE-1/BAT-1） | LSE 不起振时固件**回退 LSI**——看到走 LSI 不是 bug |
+| ch32v307-selftest | ✅ 12-02（8 条 → 7/7 20.3s） | IWDG 一旦启动关不掉，调试中途会被狗打断 |
+| ch32v307-envmon | ⏭ 12-02 维护者决定跳过（DHT 未修，B 批必红） | DHT11 DATA→PB0，**起始前空闲即低 = 短地/接错脚**；HC-05 需 TX/RX 交叉（PA2→RXD、PA3←TXD，9600） |
+| esp32-hello | ☐ 待初代 ESP32（CH340）板；上次 checkpoint 09-27 `fail`，勿预设绿 | console 走 UART0@115200；USB 线要数据线 |
+| esp32s3-hello | ✅ 12-02（8 条 → 3/3 51.8s；端口改 COM4、`reset=none` 绕 F-262） | S3 的 USB-JTAG 与 UART 是两条路，别混 |
+| stm32f103-button-toggle | ☐ 待 ST-Link（RTT 90s 窗） | PA0 极性随接线漂移；PC13 LED **低电平点亮** |
+| stm32f103-adc-oled | ✅ 已验（FR-ALERT-01 本地 + hw-smoke CI 双侧真机，见 F-249） | — |
+| stm32f103-motor-speed | ⚠️ **硬件未到货（pending-hardware）** | 电机电源与 MCU 分供共地，STBY=PB12 须为高 |
 
 批量跑（不改状态，只看该不该拦）：
 ```bash
