@@ -81,13 +81,58 @@ _FORBIDDEN_USER_HOME = re.compile(
 
 _IDENTITY_PATTERNS = (_FORBIDDEN_PRIVATE_WS, _FORBIDDEN_USER_HOME)
 
+# F-266: 通用兜底——不依赖任何真实值、也不依赖私有词表，只锚"个人目录"
+# 这一结构形态。此前模式 1 只钉旧工作区根字面量、模式 3 只钉纯数字用户名，
+# 换成另一台机器的用户名/另一块盘就全部漏网，等于"只拦自己已知的那一处"。
+# 口径与 tests/test_failure_hints.py 的 `_MAINTAINER_PATH` 对齐，但**要求
+# 前后都是单分隔符**：源码/文档里"转义后的双分隔符"形态（讲路径长什么样）
+# 不是真实机器路径，不能被误红。
+_FORBIDDEN_WIN_USER_DIR = re.compile(
+    r"(?<![A-Za-z])[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/]",
+    re.IGNORECASE)
+# POSIX 侧同理：/home/<name>/ 与 /Users/<name>/。
+# runner 是 CI 工作区的固定用户名（/home/runner/work/... 是 GitHub Actions
+# 的正常路径），显式放行，否则这条兜底会拦住 CI 自己的 walkthrough 夹具。
+_FORBIDDEN_POSIX_USER_DIR = re.compile(
+    _SEP + r"(?:home|Users)" + _SEP + r"(?!runner\b)[A-Za-z0-9_.-]+" + _SEP,
+    re.IGNORECASE)
+
+
+def _compile_extra_private_patterns(raw):
+    """`ETK_EXTRA_PRIVATE_PATTERNS` → 已编译模式表（F-266）。
+
+    私有仓库名/敏感词没有可推导的形态：把真值硬编码进公开仓，守卫自身就成了
+    泄漏源（F-213 的教训）。故只提供**注入缝**——本地或 CI Secrets 设该环境
+    变量（分号分隔的正则串），守卫按同一套扫描面执行；未设置 = 空表，
+    默认行为与之前逐字节一致。
+
+    非法正则立刻抛 ValueError 并点名变量：静默忽略等于这道门假装开着。
+    """
+    patterns = []
+    for chunk in (raw or "").split(";"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        try:
+            patterns.append(re.compile(chunk, re.IGNORECASE))
+        except re.error as e:
+            raise ValueError(
+                f"ETK_EXTRA_PRIVATE_PATTERNS 含非法正则 {chunk!r}: {e}") from e
+    return patterns
+
+
+_EXTRA_PATTERNS = _compile_extra_private_patterns(
+    os.environ.get("ETK_EXTRA_PRIVATE_PATTERNS"))
+
 
 class TrackedFilePathHygieneTests(unittest.TestCase):
     FORBIDDEN = [
         _FORBIDDEN_CLAUDE_LIKE,
         _FORBIDDEN_PRIVATE_WS,
         _FORBIDDEN_USER_HOME,
-    ]
+        _FORBIDDEN_WIN_USER_DIR,      # F-266: 通用兜底 (任意盘符 + Users/)
+        _FORBIDDEN_POSIX_USER_DIR,    # F-266: 通用兜底 (/home//Users/ 个人目录)
+    ] + list(_EXTRA_PATTERNS)         # F-266: ETK_EXTRA_PRIVATE_PATTERNS 注入缝
     EXEMPT_FILES = set()   # F-218: 空集 (原 {"CHANGELOG.md"} 已撤销, 见模块 docstring)
     SCAN_EXTS = (".py", ".md", ".json")         # F-202: +.json (fixture/_meta 面)
 
@@ -147,6 +192,64 @@ class ChangelogIdentityFragmentTests(unittest.TestCase):
             hits, [],
             "CHANGELOG 出现身份碎片路径 (F-202 窄域钉, 账目豁免不含身份面):\n"
             + "\n".join(hits))
+
+
+_W = chr(92)          # 反斜杠; 样本在运行时拼装, 源码里不留完整路径形态
+
+
+def _win_path(drive, *parts):
+    return drive + ":" + _W + _W.join(parts)
+
+
+class GenericFallbackPatternTests(unittest.TestCase):
+    """F-266: 通用兜底与注入缝的行为钉。
+
+    这些用例只锚"扫描器判什么"，不碰真实身份值——新增一条兜底规则前先在这里
+    证明它拦得住典型泄漏形态、又不会误伤仓库里合法的路径叙述。
+    """
+
+    def test_windows_user_dir_generic_matches_any_drive_and_name(self):
+        for sample in (
+                _win_path("C", "Users", "alice", "repo", "x.py"),
+                _win_path("D", "Users", "bob", "AppData", "Roaming", "y.json"),
+                "e:/" + "/".join(("Users", "carol", "z.md")),
+                _win_path("F", "Documents and Settings", "dave", "a.c")):
+            self.assertIsNotNone(_FORBIDDEN_WIN_USER_DIR.search(sample), sample)
+
+    def test_windows_user_dir_generic_ignores_escaped_literal(self):
+        # 源码/文档里被转义的形态 (连续两个反斜杠) 是"叙述", 不是机器路径。
+        escaped = "   C:" + _W + _W + "Users" + _W + _W + "RUNNER~1 展开成长名"
+        self.assertIsNone(_FORBIDDEN_WIN_USER_DIR.search(escaped))
+
+    def test_posix_user_dir_generic_matches(self):
+        for sample in ("/" + "/".join(("home", "alice", "project", "fw.c")),
+                       "/" + "/".join(("Users", "bob", "tool", "run.sh"))):
+            self.assertIsNotNone(_FORBIDDEN_POSIX_USER_DIR.search(sample), sample)
+
+    def test_posix_user_dir_generic_allows_ci_runner(self):
+        self.assertIsNone(_FORBIDDEN_POSIX_USER_DIR.search(
+            "/" + "/".join(("home", "runner", "work", "repo", "x.elf"))))
+
+    def test_env_injection_compiles_patterns(self):
+        pats = _compile_extra_private_patterns("secretws;[a-z]+-private")
+        self.assertEqual([p.pattern for p in pats],
+                         ["secretws", "[a-z]+-private"])
+        self.assertTrue(pats[0].search("D:" + "/" + "secretws/fw.c"))
+
+    def test_env_injection_empty_is_noop(self):
+        self.assertEqual(_compile_extra_private_patterns(""), [])
+        self.assertEqual(_compile_extra_private_patterns(None), [])
+
+    def test_env_injection_invalid_regex_is_loud(self):
+        with self.assertRaises(ValueError) as ctx:
+            _compile_extra_private_patterns("ok;([unclosed")
+        self.assertIn("ETK_EXTRA_PRIVATE_PATTERNS", str(ctx.exception))
+
+    def test_env_injection_is_wired_into_forbidden_list(self):
+        # import 期读取的注入缝必须真的进扫描面, 而不是算完就扔。
+        self.assertEqual(len(_EXTRA_PATTERNS),
+                         len(_compile_extra_private_patterns(
+                             os.environ.get("ETK_EXTRA_PRIVATE_PATTERNS"))))
 
 
 if __name__ == "__main__":

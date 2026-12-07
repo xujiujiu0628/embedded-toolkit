@@ -1,9 +1,10 @@
 # 开源就绪清单（OPENSOURCE_READY）
 
 > 生成日期：2026-09-01 ｜ 对象：`xujiujiu0628/embedded-toolkit`
-> 本报告为开源化准备 8 步的完成度盘点与人工待办。
-> ⚠️ **状态快照**：以下内容反映 2026-09-01 时点；当前状态以
-> [`CHANGELOG.md`](CHANGELOG.md) 为唯一权威（2026-09-09 F-095 加注）。
+> 本文件是 **2026-09-01 开源准入（8 步）历史快照**——记录当时做了什么、
+> 当时的状态；**不随版本推进更新**。任何"现在到底怎样"的问题以
+> [`CHANGELOG.md`](CHANGELOG.md) 为唯一权威（2026-09-09 F-095 加注；
+> 2026-12-07 F-266 把"历史快照"属性写进标题行）。
 
 ## 一、8 步执行状态
 
@@ -62,6 +63,11 @@
 - [ ] （可选）Settings → Security → **Private vulnerability reporting** 打开，
   让 SECURITY.md 的报告表单链接生效
 - [ ] （可选）仓库开启 Discussions，引导使用问答离开 issue 区
+
+> **2026-12-07 复查（F-266）**：`gh api repos/xujiujiu0628/embedded-toolkit`
+> 返回 `has_discussions=false`，`security_and_analysis` 无 private vulnerability
+> reporting 条目——两项**仍未开启**。它们是 GitHub 网页端仓库设置，代码 PR
+> 无法代劳；开启前 SECURITY.md 的「Report a vulnerability」链接不生效。
 
 ## 五、现状核验（2026-09-01 终版实测）
 
