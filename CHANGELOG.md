@@ -232,7 +232,9 @@
   **GAP-F-21 裁定（2026-12-07）**: 任务书设想的"从 stm32f103xg.h / 参考手册
   寄存器定义提取引脚复用表"不成立——CMSIS 头只有寄存器定义、无引脚复用表；
   本机无 DS5319；st.com 对 curl 返回 567、对 WebFetch 返回 503。按仓规
-  "无出处不入册"，数据维持 CAN 四行，不按记忆硬造。
+  "无出处不入册"，数据维持 CAN 四行，不按记忆硬造；数据档
+  `_meta.completion_gap` 写明补数三步（逐行页码引文 → QUOTE_LEDGER
+  行数+指纹 → 交叉校验）。
   新增 `tests/test_pin_mapping_crosscheck.py` 把"已入册行必须自洽"钉死：
   外设存在性（对 ref.json peripherals）、LQFP48 封装边界、关系表信号一致
   （有 `_relationships.pins` 的外设逐行比对，CAN 无关系表只做前两条）、
