@@ -488,6 +488,13 @@ CI 与只读工具（`rm_lookup` / `fsd_coverage` / `expectations_lint` 等纯�
   （F-193 查证）；架构常量（IWDG 魔数/PLLMUL 编码等）改由
   `data/stm32f103-arch-facts.json` 带出处入册（F-179），消费方以 RCC 位名与该
   档为准。
+- **UART 串口补丁的发布门禁脆弱性**——有意搁置（成本/收益不立项，裁决记录见
+  CHANGELOG）。
+- **贡献者两坑**：PEP 701 f-string 写法在 py3.10 CI 腿上整腿炸（3.12 才放宽；
+  `tests/test_py_floor.py` tokenize 扫描钉守卫，F-181）；Windows 上 hooks 行为
+  测试的 bash 解析可能命中 `System32\bash.exe`（WSL 启动器假命中）——解析器
+  逐候选探测跳过 system32，全部不可用则带诊断 skip 不静默假红（同 F-181）。
+
 ## 路线图（只登记未闭合项）
 
 已落地方向（MCP 正门、无板仿真闭环、ESP32 最小闭环与 panic 符号化、真机 CI
