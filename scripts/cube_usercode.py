@@ -31,6 +31,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 from wb_common import find_project_root
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 
 def _project_root() -> Path:
@@ -495,6 +496,7 @@ def cmd_diff():
 
 
 def main():
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     parser = argparse.ArgumentParser(description="CubeMX USER CODE 迁移工具 (GCC 主链)")
     parser.add_argument('action', nargs='?', default='restore',
                         choices=['backup', 'restore', 'diff'],

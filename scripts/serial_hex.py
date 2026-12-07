@@ -21,6 +21,7 @@ from serial_runtime import (
     resolve_serial_config,   # F-156 (P2-1): 公共骨架 ①
     update_state_entry,
 )
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 IDLE_FLUSH_SEC = 0.2
 
@@ -61,6 +62,7 @@ def emit_chunk(data, offset, width, show_ascii, use_json):
 
 
 def main():
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     parser = argparse.ArgumentParser(description="串口 Hex Dump 查看")
     parser.add_argument("--port", help="串口号 (如 COM3)")
     parser.add_argument("--baudrate", type=int, help="波特率")

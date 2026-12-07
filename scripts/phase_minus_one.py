@@ -30,6 +30,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from wb_common import TOOLKIT_ROOT, find_project_root, load_ref  # F-157: load_ref 收编
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 ISSUES_PATH = os.path.join(TOOLKIT_ROOT, "data", "f103_known_issues.json")
 
@@ -297,6 +298,7 @@ def cmd_list(ref):
 
 
 def main():
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     parser = argparse.ArgumentParser(description="Phase -1: Pre-Drafter compatibility check")
     parser.add_argument("--peripheral", "-p", default="", help="Target peripheral (e.g. I2C1, USART2)")
     parser.add_argument("--pins", default="", help="Comma-separated pins (e.g. PB6,PB7)")

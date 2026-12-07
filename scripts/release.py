@@ -28,6 +28,7 @@ from openocd_runtime import swd_probe  # noqa: E402  (F-041: 下沉共享层, do
 from runtime_common import (OpenocdCfgError,  # noqa: E402  (F-235: 目标解析失败按 G0.5 失败返回)
                             esp_backend_mode, load_json_file,  # noqa: E402  (F-190/M-1: 后端判据单一事实源; config 只读窥视)
                             resolve_openocd_target)
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 VERIFY = os.path.join(TOOLKIT_ROOT, "scripts", "verify.py")
 
@@ -446,6 +447,7 @@ def finalize(ws, tag, record):
 
 
 def main():
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     ap = argparse.ArgumentParser(description="发布门禁 — 全绿才许打 tag")
     ap.add_argument("--tag", required=True, help="版本 tag, 如 v1.0.0")
     ap.add_argument("--project", default=None, help="工程根目录 (默认向上发现)")

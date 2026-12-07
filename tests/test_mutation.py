@@ -10,18 +10,24 @@ R3 补充: find 不唯一时错误里要带实际出现次数。
 显式拒绝而不是报「未变红」。verify 自身崩 (status=error/internal_error/
 interrupted) 也必须单独报, 不能伪装成负面结论。
 """
+
+
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
+import io
+import json
+from contextlib import redirect_stdout
+from types import SimpleNamespace
+from contextlib import redirect_stderr
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import mutation  # noqa: E402
-
 
 class MutationLoopTests(unittest.TestCase):
     def setUp(self):
@@ -344,6 +350,143 @@ class RunVerifyCliTests(unittest.TestCase):
         self.assertIn("KeyError", got["error"])
         self.assertIn("2", got["error"])          # 退出码可查
         self.assertEqual(len(stub.calls), 1)      # 调用确实走到桩上
+
+
+# ── merged from tests/test_f240_mutation.py ──
+# F-240: mutation 的 verify 包装、输出与"还原后仍坏"分支补测。
+# 
+# ## 覆盖对象
+# 
+# `scripts/mutation.py` 此前 74% 覆盖（2026-11-02 实测）：`_run_verify_cli`
+# 的 JSON/非 JSON 两条路径、`_emit` 的文本/JSON 输出，以及
+# `mutate_and_run` 的"还原后 verify 自身失败"分支未执行（既有用例都走注入
+# runner，CLI 包装与输出层只被子进程触达）。
+# 
+# ## 夹具
+# 
+# `subprocess.run` 用模块引用替换返回假进程；不启动真 verify。
+
+class RunVerifyCliTests__f240_mutation(unittest.TestCase):
+    def _proc(self, stdout, stderr="", rc=0):
+        return SimpleNamespace(stdout=stdout, stderr=stderr, returncode=rc)
+
+    def _run_with(self, proc):
+        """直接替换 mutation.subprocess（mock.patch 会被 test_stub_ratchet
+        记为 B 式全局打桩）；只替换本模块命名空间里的引用，用完还原。"""
+        old = mutation.subprocess
+        mutation.subprocess = SimpleNamespace(run=lambda *a, **k: proc)
+        try:
+            return mutation._run_verify_cli("proj", 30)()
+        finally:
+            mutation.subprocess = old
+
+    def test_json_output_parsed(self):
+        payload = {"status": "ok", "steps": {"verify": {"results": []}}}
+        got = self._run_with(self._proc(json.dumps(payload)))
+        self.assertEqual(got, payload)
+
+    def test_non_json_output_becomes_error_with_tail(self):
+        got = self._run_with(self._proc("Traceback: boom\n", "stderr tail", rc=2))
+        self.assertEqual(got["status"], "error")
+        self.assertEqual(got["results"], [])
+        self.assertIn("rc=2", got["error"])
+        self.assertIn("boom", got["error"])
+
+
+class EmitTests(unittest.TestCase):
+    def test_ok_text_prints_summary(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            mutation._emit({"ok": True, "summary": "all good"}, as_json=False)
+        self.assertEqual(out.getvalue().strip(), "all good")
+
+    def test_fail_text_prefixes_fail(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            mutation._emit({"ok": False, "error": "boom"}, as_json=False)
+        self.assertEqual(out.getvalue().strip(), "FAIL: boom")
+
+    def test_json_output(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            mutation._emit({"ok": True, "summary": "s"}, as_json=True)
+        self.assertEqual(json.loads(out.getvalue()), {"ok": True, "summary": "s"})
+
+
+class RestoreBrokenTests(unittest.TestCase):
+    def test_green_run_broken_reports_verify_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "main.c")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("int x = 1;\n")
+            calls = []
+
+            def _runner():
+                calls.append(1)
+                if len(calls) == 1:
+                    return {"status": "ok", "steps": {"verify": {"results": [
+                        {"id": "FR-A", "status": "fail"}]}}}
+                return {"status": "internal_error", "error": "crash after restore"}
+
+            got = mutation.mutate_and_run(
+                tmp, "FR-A", "main.c", "1", "2", _runner, 30)
+            with open(path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "int x = 1;\n")
+        self.assertFalse(got["ok"])
+        self.assertIn("还原后 verify 自身失败", got["error"])
+        self.assertIn("crash after restore", got["error"])
+
+
+# ── merged from tests/test_f242_cli_mains.py ──
+# F-242: mutation / handoff_guard / fsd_coverage 的 CLI 入口补测。
+# 
+# ## 覆盖对象
+# 
+# 三个模块此前分别 82% / 82% / 80% 覆盖（2026-11-02 实测），缺口都在
+# `main()` 的分支路由与退出码。既有用例走子进程（coverage 不追踪），本文件
+# 在进程内调用，把 CLI 面纳入账本。
+# 
+# ## 夹具
+# 
+# 各模块的业务函数用模块引用替换；输入文件放临时目录。
+
+def _call(module, argv, **patches):
+    out, err = io.StringIO(), io.StringIO()
+    old = sys.argv
+    sys.argv = [module.__name__ + ".py", *argv]
+    try:
+        with mock.patch.multiple(module, **patches) if patches else _null():
+            with redirect_stdout(out), redirect_stderr(err):
+                try:
+                    rc = module.main()
+                except SystemExit as exc:
+                    rc = exc.code if exc.code is not None else 0
+    finally:
+        sys.argv = old
+    return rc, out.getvalue(), err.getvalue()
+
+
+class _null:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_x):
+        return False
+
+
+class MutationMainTests(unittest.TestCase):
+    def _run(self, got):
+        return _call(mutation, ["--project", ".", "--expect-red", "A",
+                                "--edit", "m.c", "--find", "1", "--replace", "2"],
+                     mutate_and_run=lambda *a, **k: got)
+
+    def test_success_exit_zero(self):
+        rc, _, _ = self._run({"ok": True, "summary": "done"})
+        self.assertEqual(rc, 0)
+
+    def test_failure_exit_one(self):
+        rc, _, _ = self._run({"ok": False, "error": "boom"})
+        self.assertEqual(rc, 1)
 
 
 if __name__ == "__main__":

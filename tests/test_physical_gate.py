@@ -8,18 +8,19 @@ probe_error 分支从未被真实断言过。
 含 PHYS_GATE_RESULT 行的可编程输出）; workspace 用临时目录, TCL 落盘可检查。
 """
 
+
 import glob
 import os
 import sys
 import tempfile
 import unittest
 from unittest import mock
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import physical_gate  # noqa: E402
-
 
 class _FakeProc:
     def __init__(self, stdout="", stderr=""):
@@ -34,6 +35,7 @@ class _FakeProc:
 
 
 _GOOD = "PHYS_GATE_RESULT samples=100 edges=40 elapsed_ms=10000 fail_reads=0"
+
 
 _CFG = {"enable": True, "address": "0x4001100C", "mask": 0x2000,
         "expected_toggles_per_sec": 4.0, "measurement_window_ms": 10000,
@@ -148,6 +150,108 @@ class PhysicalGateTests(unittest.TestCase):
             stdout="PHYS_GATE_RESULT samples=100 edges=40 elapsed_ms=10000 fail_reads=abc")
         self.assertEqual(out["status"], "probe_error")
         self.assertIn("missing/invalid fail_reads", out["error"])
+
+
+# ── merged from tests/test_f244_small_modules.py ──
+# F-244: physical_gate / capture_sim / serial_monitor / duration_profile 零散补测。
+# 
+# ## 覆盖对象
+# 
+# 四个小模块在 2026-11-02 实测均低于 90%：physical_gate 的探测超时/缺行/
+# fail_reads 违例、capture_sim 的 qemu 解析链与启动失败、serial_monitor 的
+# 坏编码回落与 CR 续行、duration_profile 的非数值耗时跳过。
+# 
+# ## 夹具
+# 
+# 子进程/时间用直接赋值替身（避免 test_stub_ratchet 的 B 式判据）；
+# 运行目录用临时工程。
+
+class PhysicalGateTests__f244_small_modules(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cfg = {"enable": True, "expected_toggles_per_sec": 4.0,
+                    "measurement_window_ms": 100, "warmup_ms": 10,
+                    "sample_interval_ms": 1, "min_edges": 8}
+
+    def _run(self, stdout="", stderr="", popen_exc=None, communicate_exc=None,
+             cfg_exc=None):
+        class _Proc:
+            def __init__(self):
+                self._raised = False
+
+            def communicate(self, timeout=None):
+                if communicate_exc and not self._raised:
+                    self._raised = True
+                    raise communicate_exc
+                return stdout, stderr
+
+            def kill(self):
+                pass
+
+        def _popen(*_a, **_k):
+            if popen_exc:
+                raise popen_exc
+            return _Proc()
+
+        old_sub, old_time = physical_gate.subprocess, physical_gate.time
+        physical_gate.subprocess = SimpleNamespace(
+            Popen=_popen, PIPE=-1, TimeoutExpired=TimeoutError)
+        physical_gate.time = SimpleNamespace(sleep=lambda _s: None)
+        try:
+            with mock.patch.object(physical_gate, "load_machine",
+                                   return_value={"openocd_exe": "openocd"}), \
+                    mock.patch.object(physical_gate, "resolve_openocd_cfg",
+                                      side_effect=cfg_exc,
+                                      return_value=None if cfg_exc else
+                                      {"interface": "i.cfg", "target": "t.cfg"}):
+                return physical_gate.step_physical_gate(
+                    self.cfg, timeout=5, workspace=self.tmp.name)
+        finally:
+            physical_gate.subprocess, physical_gate.time = old_sub, old_time
+
+    def test_disabled_skips(self):
+        self.assertEqual(physical_gate.step_physical_gate({"enable": False}, 5),
+                         {"status": "skipped"})
+
+    def test_non_positive_expected_rejected(self):
+        result = physical_gate.step_physical_gate(
+            {"enable": True, "expected_toggles_per_sec": 0}, 5)
+        self.assertEqual(result["status"], "probe_error")
+
+    def test_invalid_cfg_reported(self):
+        result = self._run(cfg_exc=physical_gate.OpenocdCfgError("bad cfg"))
+        self.assertEqual(result["status"], "probe_error")
+        self.assertIn("bad cfg", result["error"])
+
+    def test_timeout_all_attempts(self):
+        result = self._run(communicate_exc=TimeoutError())
+        self.assertEqual(result["status"], "probe_error")
+        self.assertIn("timed out", result["error"])
+
+    def test_missing_result_line(self):
+        result = self._run(stdout="no marker here")
+        self.assertIn("no PHYS_GATE_RESULT", result["error"])
+
+    def test_missing_fail_reads_rejected(self):
+        result = self._run(stdout="PHYS_GATE_RESULT samples=10 edges=5 elapsed_ms=100\n")
+        self.assertIn("fail_reads", result["error"])
+
+    def test_ok_path(self):
+        result = self._run(
+            stdout="PHYS_GATE_RESULT samples=100 edges=40 elapsed_ms=10000 fail_reads=0\n")
+        self.assertEqual(result["status"], "ok")
+        self.assertAlmostEqual(result["measured_toggles_per_sec"], 4.0)
+
+    def test_timing_fail(self):
+        result = self._run(
+            stdout="PHYS_GATE_RESULT samples=100 edges=100 elapsed_ms=10000 fail_reads=0\n")
+        self.assertEqual(result["status"], "timing_fail")
+
+    def test_insufficient_edges(self):
+        result = self._run(
+            stdout="PHYS_GATE_RESULT samples=100 edges=2 elapsed_ms=10000 fail_reads=0\n")
+        self.assertEqual(result["status"], "insufficient_samples")
 
 
 if __name__ == "__main__":

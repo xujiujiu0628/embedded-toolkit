@@ -15,6 +15,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from serial_runtime import get_mux_info, output_json, scan_serial_ports
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 COMMON_DEVICES_PATH = Path(__file__).parent.parent / "data" / "common_devices.json"
 
@@ -41,6 +42,7 @@ def scan_ports(filter_keyword=None):
 
 
 def main():
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     parser = argparse.ArgumentParser(description="扫描系统串口")
     parser.add_argument("--filter", help="按关键词过滤")
     parser.add_argument("--json", action="store_true", help="JSON 输出")

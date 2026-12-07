@@ -27,6 +27,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from wb_common import TOOLKIT_ROOT
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 # Windows 盘符路径 / POSIX 家目录族路径 → <path>
 _DRIVE_PATH_RE = re.compile(r"[A-Za-z]:[\\/][^\s\"'<>|*?\]\)]*")
@@ -187,6 +188,7 @@ def _load_json(path: str) -> dict:
 
 
 def main() -> int:
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     ap = argparse.ArgumentParser(
         description="verify 结果/发布记录 → GITHUB_STEP_SUMMARY (F-151)")
     src = ap.add_mutually_exclusive_group(required=True)
