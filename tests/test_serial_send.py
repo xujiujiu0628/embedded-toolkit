@@ -28,18 +28,6 @@ import serial_send  # noqa: E402
 
 
 # ── merged from tests/test_f238_serial_send.py ──
-# F-238: serial_send 主流程补测（发送/重复/等响应/错误出口）。
-# 
-# ## 覆盖对象
-# 
-# `scripts/serial_send.py` 此前 30% 覆盖（2026-11-02 实测）：`main()` 的发送
-# 循环、重复轮次、等响应、写失败与 Hex 解析失败出口从未执行。`build_payload`
-# 的纯函数分支已由 `test_serial_send_payload.py` 覆盖，本文件只补主流程。
-# 
-# ## 夹具
-# 
-# `connect_serial` / `resolve_serial_config` / `update_state_entry` 模块引用
-# 替换；假串口记录写入字节并按需返回响应，不碰真机。
 
 class _FakeSerial:
     def __init__(self, response=b""):

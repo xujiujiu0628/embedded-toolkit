@@ -32,19 +32,6 @@ import wb_common  # noqa: E402
 
 
 # ── merged from tests/test_f243_openocd_runtime.py ──
-# F-243: openocd_runtime 的配置解析/流输出/SWD 探测补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/openocd_runtime.py` 此前 80% 覆盖（2026-11-02 实测）：`load_local_config`
-# 的调用栈推断、`resolve_param` 的 machine/path/default 三级回落、
-# `emit_stream_record` 的 JSON/文本分支、`swd_probe` 的成功/失败/超时/异常
-# 四态未执行。
-# 
-# ## 夹具
-# 
-# `subprocess` / `time` 用直接赋值替身（避免 test_stub_ratchet 的 B 式判据），
-# 用完还原；不启真 OpenOCD。
 
 class LoadLocalConfigTests(unittest.TestCase):
     def test_without_script_file_uses_callstack(self):

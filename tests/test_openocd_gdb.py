@@ -28,17 +28,6 @@ import openocd_gdb  # noqa: E402
 
 
 # ── merged from tests/test_f238_openocd_gdb.py ──
-# F-238: openocd_gdb 主流程与纯辅助函数补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/openocd_gdb.py` 此前 58% 覆盖（2026-11-02 实测）：`main()` 的参数
-# 解析错误面、server 就绪面与 one-shot 命令执行面未执行。
-# 
-# ## 夹具
-# 
-# runtime 依赖全部模块引用替换；server 用假进程（pid/wait），one-shot 用假
-# GDB 输出。不接真探针、不启真 OpenOCD。
 
 class _FakeProc:
     pid = 4321

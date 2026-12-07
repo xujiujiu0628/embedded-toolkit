@@ -33,20 +33,6 @@ import openocd_telnet  # noqa: E402
 
 
 # ── merged from tests/test_f238_openocd_telnet.py ──
-# F-238: openocd_telnet 解析层与连接层补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/openocd_telnet.py` 此前 44% 覆盖（2026-11-02 实测）：地址/寄存器/
-# 内存解析、IAC 过滤、连接重试、提示符读取与 close 语义均未执行。本文件用
-# 假 socket 跑连接层，不接真 OpenOCD。
-# 
-# ## 夹具
-# 
-# - `_FakeSock` 按预置块吐字节，记录 sendall/close；
-# - socket 模块用直接赋值替换（不用 mock.patch —— 会被 test_stub_ratchet
-#   记为 B 式全局打桩），finally 恢复；
-# - stdout 用带 `reconfigure` 的 StringIO 子类承接（`output_json` 会调它）。
 
 class _CaptureOut(io.StringIO):
     def reconfigure(self, **_kwargs):

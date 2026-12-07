@@ -8,7 +8,6 @@
   (PowerShell 会话内 source 后顺序执行, 逐命令 $LASTEXITCODE 门闩传播退出码)。
 """
 import glob
-import hashlib
 import os
 import re
 import subprocess
@@ -17,7 +16,7 @@ import time
 from runtime_common import (load_workspace_state, resolve_openocd_target,  # noqa: E402  (F-190/H-1: last_build 经共享层持锁读改写; F-200 A2 嵌套键消费; F-235: 复位目标按 toolchain 分流)
                             update_state_entry, workspace_root)
 from serial_port import resolve_port  # noqa: E402  (F-235: 端口发现)
-from wb_common import load_machine
+from wb_common import load_machine, sha256_file_or_none
 
 _PANIC_MARKERS = ("Guru Meditation", "Backtrace:", "abort() was called",
                   "assert failed", "Heap corruption")
@@ -89,6 +88,11 @@ def run_idf(ps_commands: list[str], timeout: int, workspace: str,
                     env=_idf_env(tools_path))
     except subprocess.TimeoutExpired:
         return {"status": "error", "message": f"idf 子进程超时 ({timeout}s)"}
+    except FileNotFoundError:
+        return {"status": "error",
+                "message": ("找不到 powershell —— run_idf 仅支持 Windows "
+                            "(依赖 export.ps1)。非 Windows 请用 WSL/虚拟机, "
+                            "或直接调 idf.py。")}
     return {"status": "ok" if proc.returncode == 0 else "error",
             "returncode": proc.returncode,
             "output": (proc.stdout or "") + (proc.stderr or "")}
@@ -111,7 +115,12 @@ def step_build_idf(config: dict, rebuild: bool = False,
     ws = workspace or os.getcwd()
     cfg = (config or {}).get("idf", {}) or {}
     commands = (["idf.py fullclean"] if rebuild else []) + ["idf.py build"]
-    run = run_idf_(commands, timeout=int(cfg.get("build_timeout", 900)),
+    try:
+        _timeout = int(cfg.get("build_timeout", 900))
+    except (TypeError, ValueError) as e:
+        return {"status": "error", "backend": "idf",
+                "message": f"idf.build_timeout 非法 ({cfg.get('build_timeout')!r}): {e}"}
+    run = run_idf_(commands, timeout=_timeout,
                    workspace=ws,
                    idf_path=cfg.get("path"), tools_path=cfg.get("tools_path"))
     output = run.get("output", "")
@@ -192,8 +201,13 @@ def step_flash_esptool(flash_cfg: dict, workspace: str | None = None,
     port_err = _esp_port_error(port)
     if port_err:
         return {"status": "error", "backend": "esptool", "message": port_err}
+    try:
+        _timeout = int(flash_cfg.get("timeout", 300))
+    except (TypeError, ValueError) as e:
+        return {"status": "error", "backend": "esptool",
+                "message": f"flash.timeout 非法 ({flash_cfg.get('timeout')!r}): {e}"}
     run = run_idf_([f"idf.py -p {port} flash"],
-                   timeout=int(flash_cfg.get("timeout", 300)), workspace=ws,
+                   timeout=_timeout, workspace=ws,
                    idf_path=idf.get("path"), tools_path=idf.get("tools_path"))
     out = run.get("output", "")
     if run.get("status") == "ok":
@@ -576,14 +590,8 @@ def symbolize_frames(pcs: list[str], elf_path: str, addr2line_exe: str,
 
 
 def _sha256_file(path: str) -> str | None:
-    try:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                h.update(chunk)
-        return h.hexdigest()
-    except OSError:
-        return None
+    """M-5.1: 薄封装 wb_common.sha256_file_or_none (原双份实现收编)。"""
+    return sha256_file_or_none(path)
 
 
 def symbolize_esp_panic(text: str, workspace: str | None = None, *,

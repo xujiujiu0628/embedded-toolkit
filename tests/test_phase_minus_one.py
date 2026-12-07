@@ -34,20 +34,6 @@ import phase_minus_one  # noqa: E402
 
 
 # ── merged from tests/test_f237_phase_minus_one.py ──
-# F-237: phase_minus_one 的 CLI、占用表三态与裁定出口补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/phase_minus_one.py` 此前 63% 覆盖（2026-11-02 实测）：`cmd_list`、
-# `main` 派发、`load_fixed_pins` 的损坏/非对象分支、以及 BLOCKED 退出码
-# （F-196 T2 的 fail-loud 出口）从未执行。
-# 
-# ## 夹具
-# 
-# - 占用表三态：无 workspace / 文件在场合法 / 文件在场但损坏 —— 直接调
-#   `load_fixed_pins`，不依赖真实工程；
-# - CLI：临时工程只放 `.workbench/config.json`（+ 可选 `fixed_pins.json`），
-#   真实 `data/stm32f103-ref.json` 只读消费。
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

@@ -219,6 +219,15 @@ jobs:
           etk-gen-periph --help > /dev/null
           etk-rm-lookup --help > /dev/null
           etk-hardfault --help > /dev/null
+      - name: Real command smoke (data path under editable install)
+        # --help 只证明能 import; 这两条真跑数据入口, 证明可编辑安装下
+        # TOOLKIT_ROOT 仍指向源码树、data/ 资源可读 (非可编辑安装的缺件
+        # 正是 H-1 的坑; 路线 B 明确不支持非可编辑安装, 这里锁住 -e 形态)。
+        shell: bash
+        run: |
+          set -e
+          etk-rm-lookup --list > /dev/null
+          etk-gen-periph --type gpio --pin PC13 --mode out-pp-50mhz > /dev/null
       - name: MCP optional extra importable from installed tree
         shell: bash
         run: python -c "import mcp_server; assert callable(mcp_server.main)"

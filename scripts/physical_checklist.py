@@ -37,11 +37,18 @@ import json
 import os
 import sys
 from datetime import datetime, timedelta
+# F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
+# 显式自引导，隔离模式下也能解析同目录兄弟模块。
+import sys as _sys
+from pathlib import Path as _Path
+
+_SCRIPTS_DIR = _Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in _sys.path:
+    _sys.path.insert(0, str(_SCRIPTS_DIR))
+
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
-for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+# M-5.4: 模块 import 期不再 reconfigure; main() 开头 force_utf8_streams() 已覆盖。
 
 CHECKLIST_REL = os.path.join(".workbench", "physical-checklist.json")
 # 消息里用正斜杠: reason 会进 verify 的 JSON 输出, 被金比对钉住, 不能带平台分隔符

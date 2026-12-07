@@ -120,7 +120,6 @@ def _touching_commits(repo, base, branch, path):
 def guard(repo, branch, base="master"):
     # 预检：两端可解析
     for ref in (base, branch):
-        _git(repo, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
         if not _git(repo, "rev-parse", "--verify", "--quiet", ref + "^{commit}").strip():
             raise RuntimeError("分支/基线不存在: %s" % ref)
 
