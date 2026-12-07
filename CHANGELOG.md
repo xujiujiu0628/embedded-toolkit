@@ -8,6 +8,28 @@
 > 口径: v0.12 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
 
+- **F-266 (docs+test, 卫生): 已知限制状态对齐 + 路径脱敏机检加通用兜底与注入缝**（本条即记账 commit）:
+  **漂移**: README「已知限制」仍挂着三条已闭合项——F-232（锁面收口）、
+  F-233（`rm_lookup --pins ""`）、GAP-F-20（共享向量命名，F-225 已收口）。
+  该区自称"已闭合项不留本区"，实况自相矛盾，会把已修的问题读成现存限制。
+  **处置**: 三条整段移除（处置史在各条目，信息零丢失）；`OPENSOURCE_READY.md`
+  顶部把"2026-09-01 历史快照"写进标题行，并按 `gh api repos/xujiujiu0628/
+  embedded-toolkit` 实测补记 2026-12-07 复查：`has_discussions=false`、
+  `security_and_analysis` 无 private vulnerability reporting 条目——两项是
+  GitHub 网页端设置，代码 PR 无法代劳。
+  **机检加固**: `tests/test_source_hygiene_paths.py` 原模式只钉旧工作区根
+  字面量与纯数字用户名，换台机器/换块盘即漏网。新增两条**形态兜底**：① 任意
+  盘符 + `Users` / `Documents and Settings` 目录（要求前后都是单分隔符——
+  源码里转义后的双分隔符叙述不误红）；② POSIX `/home/<name>/` 与
+  `/Users/<name>/`，`runner`（GitHub Actions 固定用户名）显式放行。私有仓库名
+  没有可推导形态，硬编码真值等于把敏感词公开，故只提供注入缝
+  `ETK_EXTRA_PRIVATE_PATTERNS`（分号分隔正则串）：未设=空表、默认行为不变，
+  非法正则立刻抛 `ValueError` 并点名变量，不静默忽略。
+  **顺带**: F-1 条目的 personal-dir 叙述字面量改为 `<sep>` 占位（原文以 git
+  历史为锚，F-261 同口径）；否则新兜底会命中账目段自己的描述。
+  **测试**: `python -m unittest tests.test_source_hygiene_paths
+  tests.test_failure_hints` → 16/16 OK。
+
 - **F-260 (ci, flake): `test_pump_drains_without_blocking_writer` 在 coverage-gate 抖动一次 — ready 15s 超时，rerun 通过**（本条即记账 commit）:
   **现象**: v0.12 封袋后首跑 CI run `46831084103`，coverage-gate job 单红：
   `test_openocd_startup_wait.StderrPumpDrainTests.test_pump_drains_without_blocking_writer`
@@ -4410,7 +4432,7 @@
   路径被真机用到以自解释 FileNotFoundError 报错，F-011 显式原则）；gcc_build
   局部副本改委托单一实现；machine.json 转本机维护不再入库（1605e92 *(legacy, 9-01 历史重写后失效)*、4e953c4 *(legacy, 9-01 历史重写后失效)*、
   6c32584 *(legacy, 9-01 历史重写后失效)*）。
-- **个人路径中性化**: 历史文档 11 处 `C:\Users\<用户名>` 形态清洗为
+- **个人路径中性化**: 历史文档 11 处 `盘符:<sep>Users<sep><用户名>` 形态清洗为
   `%USERPROFILE%`/`<用户名>` 写法；不重写 git 历史（约 30 个 git show 证据链
   与 v0.2 tag 指向依赖现有 commit 图，理由见 commit body）（399657b *(legacy, 9-01 历史重写后失效)*）。
 - **提示去硬编码**: verify 失败现场 agent_hint 随 TOOLKIT_ROOT 推导、gen_periph
