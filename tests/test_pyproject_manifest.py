@@ -82,5 +82,43 @@ class PyprojectManifestTests(unittest.TestCase):
             self.assertRegex(fh.read().strip(), r"^\d+\.\d+(\.\d+)?$")
 
 
+def _requirement_specs(path):
+    """requirements 文件 → 规范化规格列表 (去注释/空行/行内注释)。"""
+    specs = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                specs.append(line)
+    return specs
+
+
+@unittest.skipUnless(tomllib is not None, "tomllib 需 3.11+；本钉由 CI 3.12 腿承接")
+class OptionalDependencyManifestTests(unittest.TestCase):
+    """F-267: 可选依赖表与 requirements-*.txt 必须逐条一致。
+
+    为什么立项: 同一份 MCP 依赖曾有两个入口 (requirements-mcp.txt 与 README
+    的 pip 命令), 没有机检就会在"只改了一边"时静默分叉——装出来的环境与
+    文档说的不是一个东西。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        with open(PYPROJECT, "rb") as fh:
+            cfg = tomllib.load(fh)
+        cls.optional = cfg["project"].get("optional-dependencies", {})
+
+    def test_mcp_extra_matches_requirements_file(self):
+        self.assertIn("mcp", self.optional, "缺 [project.optional-dependencies].mcp")
+        expected = _requirement_specs(os.path.join(ROOT, "requirements-mcp.txt"))
+        self.assertEqual(sorted(self.optional["mcp"]), sorted(expected))
+
+    def test_dev_extra_carries_gate_tools(self):
+        self.assertIn("dev", self.optional)
+        names = {spec.split(">")[0].split("=")[0].strip().lower()
+                 for spec in self.optional["dev"]}
+        self.assertTrue({"ruff", "coverage"} <= names, names)
+
+
 if __name__ == "__main__":
     unittest.main()
