@@ -392,6 +392,23 @@ def build_record(ws, tag, results, waived, contracts=None, evidence="static",
     return record
 
 
+def _porcelain_path(line: str) -> str:
+    """解析 `git status --porcelain -uall` 的一行, 返回工作树相对路径。
+
+    去掉前两列状态码与空格; rename 形态 `old -> new` 取新路径; git 对含
+    特殊字符的路径加双引号, 去引号。用**精确路径**比对, 不再用字符串后
+    缀匹配 —— 后者会让 `backup/.workbench/releases/v1.json` 这类路径巧合
+    命中而被误判为预期内 (M-1)。
+    """
+    p = line[3:] if len(line) > 3 else ""
+    if " -> " in p:
+        p = p.split(" -> ", 1)[1]
+    p = p.strip()
+    if len(p) >= 2 and p[0] == '"' and p[-1] == '"':
+        p = p[1:-1]
+    return p.replace("\\", "/")
+
+
 def finalize(ws, tag, record):
     """G3+tag 安全序列: 写记录 -> 复核 HEAD 未变且无其他改动 -> 打 annotated
     tag -> 任一步失败回滚删除记录。注意: 记录文件自身造成的 dirty 是预期内的
@@ -409,10 +426,29 @@ def finalize(ws, tag, record):
     # 记录落盘到 tag 打出之间, 若 approve 插进来读, 审计 R2 (tag 指向
     # commit == 记录 git_head) 会判不过 —— 让它在锁外等完这一段。
     with file_lock(rec_p, lock_path=lock_p):
+        # M-1: 覆盖写前缓存旧记录字节 —— 回滚时恢复旧内容, 不能连带删掉历史账
+        _had_old = os.path.isfile(rec_p)
+        _old_bytes = None
+        if _had_old:
+            try:
+                with open(rec_p, "rb") as _fh:
+                    _old_bytes = _fh.read()
+            except OSError:
+                _had_old = False
         atomic_write_json(rec_p, record)  # F-022: 发布记录是 R7/M2 取证锚, 撕裂即报废
 
         def _rollback():
-            os.remove(rec_p)
+            if _had_old and _old_bytes is not None:
+                try:
+                    with open(rec_p, "wb") as _fh:
+                        _fh.write(_old_bytes)
+                    return   # 恢复旧记录; 目录不空, 不删除
+                except OSError:
+                    pass
+            try:
+                os.remove(rec_p)
+            except OSError:
+                pass
             try:
                 os.rmdir(rec_dir)   # 回滚后不留空目录 (审计 L6)
             except OSError:
@@ -427,7 +463,7 @@ def finalize(ws, tag, record):
         # 发布都会被自己的锁文件判成 foreign 而回滚。
         _expected = (rec_rel, lock_rel)
         foreign = [l for l in dirty.splitlines()
-                   if l.strip() and not l.strip().endswith(_expected)]
+                   if l.strip() and _porcelain_path(l) not in _expected]
         if head != record["git_head"] or foreign:
             _rollback()
             print(f"打 tag 前复核失败: HEAD 变动或出现其他改动 ({foreign}), 记录已回滚",

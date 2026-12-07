@@ -19,7 +19,8 @@ import subprocess
 import time
 from datetime import datetime
 
-from runtime_common import OpenocdCfgError, resolve_openocd_cfg
+from runtime_common import (OpenocdCfgError, hidden_subprocess_kwargs,
+                            resolve_openocd_cfg)
 from wb_common import load_machine
 
 
@@ -33,6 +34,9 @@ def step_physical_gate(pg_cfg: dict, timeout: int, workspace=None) -> dict:
     """
     if not pg_cfg.get("enable", False):
         return {"status": "skipped"}
+
+    # M-2: workspace 缺省兜底为 cwd —— 否则 os.path.join(None, ...) 抛 TypeError
+    workspace = workspace or os.getcwd()
 
     # F-133/b: expected<=0 前置守卫 — 旧版除以 expected 得 deviation 恒 0
     # 恒绿 (探测成功假象); 碰子进程前短路, 不启动 OpenOCD
@@ -133,7 +137,7 @@ shutdown
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, encoding='utf-8', errors='replace',
-                cwd=workspace
+                cwd=workspace, **hidden_subprocess_kwargs()
             )
             # 门控总耗时 = 预热(等闪烁节奏) + 测量窗口 + 启动开销, 超时必须覆盖全量
             stdout, stderr = proc.communicate(timeout=(warmup_ms + window_ms) / 1000 + 30)
