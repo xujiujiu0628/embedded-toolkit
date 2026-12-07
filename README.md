@@ -475,7 +475,8 @@ CI 与只读工具（`rm_lookup` / `fsd_coverage` / `expectations_lint` 等纯�
 
 - **Linux 真机烧录/采集未验证**（F-031，部分闭合）——Linux 上测试套、离线工具
   与 sim-demo 无板闭环全量可跑（CI 每 push 实证），真机烧录仅 Windows 验证过；
-  欲补 Linux 真机验证欢迎开 issue。
+  udev 规则、OpenOCD/RTT 与 ESP32 串口的操作模板见
+  [`docs/linux-hardware.md`](docs/linux-hardware.md)（模板，非验收记录）。
 - **serial_mux 仅 Linux/macOS**（F-032，socat 依赖）——直连物理串口即可满足
   verify 全链，RTT/semihosting/UART 采集后端均不经 mux 层。
 - **v0.5 发布记录 R7 永久 FAILED**（F-169，登记语义）——历史 autocrlf 切换致
@@ -487,15 +488,6 @@ CI 与只读工具（`rm_lookup` / `fsd_coverage` / `expectations_lint` 等纯�
   （F-193 查证）；架构常量（IWDG 魔数/PLLMUL 编码等）改由
   `data/stm32f103-arch-facts.json` 带出处入册（F-179），消费方以 RCC 位名与该
   档为准。
-- **feedback_db 为单会话假设**（WB-05 N-1）——多进程读改写无锁，跨进程并发写
-  可能互相覆盖台账。
-- **UART 串口补丁的发布门禁脆弱性**——有意搁置（成本/收益不立项，裁决记录见
-  CHANGELOG）。
-- **贡献者两坑**：PEP 701 f-string 写法在 py3.10 CI 腿上整腿炸（3.12 才放宽；
-  `tests/test_py_floor.py` tokenize 扫描钉守卫，F-181）；Windows 上 hooks 行为
-  测试的 bash 解析可能命中 `System32\bash.exe`（WSL 启动器假命中）——解析器
-  逐候选探测跳过 system32，全部不可用则带诊断 skip 不静默假红（同 F-181）。
-
 ## 路线图（只登记未闭合项）
 
 已落地方向（MCP 正门、无板仿真闭环、ESP32 最小闭环与 panic 符号化、真机 CI

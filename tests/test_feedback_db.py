@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 import io
@@ -535,6 +536,83 @@ class FindSimilarTests(unittest.TestCase):
                 os.chdir(old)
         self.assertEqual([s["outcome"] for s in similar], ["fixed", "still_broken"])
         self.assertEqual(cal["build_fix"]["E42"]["attempts"], 2)
+
+class ConcurrentLogEventTests(unittest.TestCase):
+    """F-270: 并发落账零丢失 (WB-05 N-1 收口)。
+
+    锁要防的不是"文件撕裂"(atomic_write_json 已保证), 而是"读改写丢更新":
+    两个写入方各自 load 旧索引 → 各自 append → 后写的覆盖先写的。两条腿都
+    真跑: 同进程多线程 (OS 字节锁跨句柄互斥) 与多进程 (真 CLI 子进程)。
+    """
+
+    def _ws(self):
+        ws = tempfile.mkdtemp()
+        os.makedirs(os.path.join(ws, ".workbench"))
+        with open(os.path.join(ws, ".workbench", "config.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"builder": "gcc"}, f)
+        return ws
+
+    def _read_db(self, ws):
+        path = os.path.join(ws, ".workbench", "feedback", "feedback_db.json")
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_threads_do_not_lose_updates(self):
+        ws = self._ws()
+        old = os.getcwd()
+        os.chdir(ws)
+        try:
+            errors = []
+
+            def worker(n):
+                try:
+                    for i in range(3):
+                        feedback_db.log_event({
+                            "pipeline": "verify", "outcome": "pass",
+                            "error_code": f"T{n}-{i}"})
+                except Exception as exc:     # noqa: BLE001 - 收齐线程异常再断言
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker, args=(n,))
+                       for n in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(errors, [])
+            db = self._read_db(ws)
+            self.assertEqual(db["total_events"], 18)
+            self.assertEqual(len(db["events"]), 18)
+            self.assertEqual(len({e["id"] for e in db["events"]}), 18)
+            events_dir = os.path.join(ws, ".workbench", "feedback", "events")
+            self.assertEqual(len(os.listdir(events_dir)), 18)
+        finally:
+            os.chdir(old)
+            shutil.rmtree(ws, ignore_errors=True)
+
+    def test_processes_do_not_lose_updates(self):
+        ws = self._ws()
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        procs = []
+        for n in range(8):
+            for i in range(2):
+                payload = json.dumps({
+                    "pipeline": "verify", "outcome": "pass",
+                    "error_code": f"P{n}-{i}"})
+                procs.append(subprocess.Popen(
+                    [sys.executable, SCRIPT, "--log", payload],
+                    cwd=ws, env=env, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE))
+        for p in procs:
+            _, err = p.communicate(timeout=120)
+            self.assertEqual(p.returncode, 0,
+                             err.decode("utf-8", "replace"))
+        db = self._read_db(ws)
+        self.assertEqual(db["total_events"], 16)
+        self.assertEqual(len(db["events"]), 16)
+        self.assertEqual(len({e["id"] for e in db["events"]}), 16)
+        shutil.rmtree(ws, ignore_errors=True)
 
 
 if __name__ == "__main__":

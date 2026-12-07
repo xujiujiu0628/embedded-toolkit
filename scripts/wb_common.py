@@ -89,6 +89,10 @@ def atomic_write_json(path, data):
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+            # F-270: flush + fsync 后再 replace —— 断电/崩溃窗口内不留
+            # 空壳 (os.replace 原子, 但不等数据落盘)。
+            f.flush()
+            os.fsync(f.fileno())
     except BaseException:
         # BaseException: Ctrl-C 中途同样不留残骸; 原异常原样上抛不吞不裹。
         try:

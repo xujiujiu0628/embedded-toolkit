@@ -202,6 +202,45 @@
   （该类体内含 `sys.path.insert` 的子进程片段）而漏并；AST 计数对账发现后
   收窄判定（仅模块级语句才算引导）并单独重跑，测试数守恒。
 
+- **F-270 (fix+test, 数据面): feedback_db 跨进程锁 — WB-05 N-1 收口（并发落账零丢失）**（本条即记账 commit）:
+  **缺陷**: `log_event` 的"事件 ID 查重 → 事件文件落盘 → 主索引读改写"
+  三步无锁。`atomic_write_json` 只防撕裂、不防丢更新：两个进程各自 load 旧
+  索引、各自 append，后写覆盖先写；同秒 ID 查重两侧都判"未占用"，事件文件
+  互相覆盖而索引指向幸存那条。`update_calibration` 同为无锁读改写。
+  **修法**: 复用 `wb_common.file_lock`（F-232 已收口的 fcntl/msvcrt 字节锁 +
+  30s 超时，不降级），`log_event` 三步收进同一临界区；`update_calibration`
+  用独立哨兵；锁序恒为 feedback_db → calibration，不成环。事件详情文件改走
+  `atomic_write_json`；该函数补 `flush` + `fsync` 再 `os.replace`（replace
+  原子但不等数据落盘）。
+  **测试**: 新增 `ConcurrentLogEventTests` —— 6 线程 × 3 事件与 8 进程 × 2
+  事件两条真跑钉，断言 total_events / 索引条数 / 唯一 ID / 事件文件数四方
+  相等。
+  **RED 实证（2026-12-07）**: 把 `feedback_db.file_lock` 换成
+  `contextlib.nullcontext`（模拟修复前无锁）后线程用例立刻失败
+  （`PermissionError: 另一个程序正在使用此文件`）—— 说明钉确实咬得住并发
+  丢更新，而不是恒绿摆设；恢复锁后 33/33 OK。
+  **顺带**: `test_d1_valid_outcomes_still_has_no_calibration_weight` 原来取函数后 1200 字符做断言窗，加锁缩进后窗口不够；改为切到下一个顶层 `def`（钉意不变，判定面反而更严）。
+
+- **F-271 (docs+test, 跨平台): Linux 真机模板 + pin-mapping 交叉校验；GAP-F-21 补数裁定**（本条即记账 commit）:
+  **F-031**: 新增 `docs/linux-hardware.md` —— udev 规则（ST-Link / CMSIS-DAP /
+  CH340 / FTDI / ESP32 USB-JTAG）、OpenOCD 连通性、RTT 与 ESP32 采集、
+  hw-smoke Linux runner 接入说明；README 已知限制条目加指针。文档明确写
+  **模板、非验收记录**，避免把"操作说明"读成"已在 Linux 验过"。
+  **F-032**: `serial_mux --help` 增加平台限制 epilog（PTY 层依赖 socat、
+  仅 Linux/macOS；Windows 返回 `socat_missing`；verify 可直连串口不经 mux）。
+  Windows 侧原有 `socat_missing` 可行动报错保持不变。
+  **GAP-F-21 裁定（2026-12-07）**: 任务书设想的"从 stm32f103xg.h / 参考手册
+  寄存器定义提取引脚复用表"不成立——CMSIS 头只有寄存器定义、无引脚复用表；
+  本机无 DS5319；st.com 对 curl 返回 567、对 WebFetch 返回 503。按仓规
+  "无出处不入册"，数据维持 CAN 四行，不按记忆硬造。
+  新增 `tests/test_pin_mapping_crosscheck.py` 把"已入册行必须自洽"钉死：
+  外设存在性（对 ref.json peripherals）、LQFP48 封装边界、关系表信号一致
+  （有 `_relationships.pins` 的外设逐行比对，CAN 无关系表只做前两条）、
+  gen-maps `tim_ch_pins` 与 ref 关系表 TIM2-4 十二对逐脚互证。补数落地时
+  这些检查自动生效。
+  **测试**: `python -m unittest tests.test_pin_mapping
+  tests.test_pin_mapping_crosscheck` → 24/24 OK。
+
 - **F-247 (ci, 补账): hw-smoke 真机 runner 启用两笔 — machine.json 注入 + 自托管 runner 改用本机 Python**:
   **① 注入步骤**（`3371aef`）: 新增 Provision 步骤，由仓库变量
   `HW_MACHINE_JSON` 指向本机源文件复制进 `GITHUB_WORKSPACE`；未设置即
