@@ -182,11 +182,17 @@ def item_rule_errors(item) -> list:
                            "record 全量落 records 数组, 定界断言用 capture_group, "
                            "二选一"))
         else:
-            groups = set(re.compile(pats[0]).groupindex)
-            missing = [n for n in rec if n not in groups]
-            if missing:
-                errors.append(("E12", f"record 引用未定义的命名捕获组: {missing} "
-                               f"(patterns[0] 须写 (?P<{missing[0]}>...) 形态)"))
+            # H-3: pats[0] 非法时上面已记 E5; 这里再直接 compile 会抛
+            # re.PatternError 把 lint 整条崩掉。编译失败就跳过命名组比对。
+            try:
+                groups = set(re.compile(pats[0]).groupindex)
+            except re.error:
+                groups = None
+            if groups is not None:
+                missing = [n for n in rec if n not in groups]
+                if missing:
+                    errors.append(("E12", f"record 引用未定义的命名捕获组: {missing} "
+                                   f"(patterns[0] 须写 (?P<{missing[0]}>...) 形态)"))
     # F-235: sequence 与 capture_group/record/min/max 互斥 — sequence 对
     # 全量匹配逐个抽值比单调, capture_group/min/max 只定界首个 match,
     # record 只落原样字符串, 三者语义不可叠加; 出现即 E15 (码随判据走)

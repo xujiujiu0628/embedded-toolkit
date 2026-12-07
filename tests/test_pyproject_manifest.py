@@ -23,6 +23,8 @@ r"""F-236: pyproject.toml 的模块清单与 console 入口必须和 scripts/ �
 """
 import os
 import re
+import subprocess
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -118,6 +120,34 @@ class OptionalDependencyManifestTests(unittest.TestCase):
         names = {spec.split(">")[0].split("=")[0].strip().lower()
                  for spec in self.optional["dev"]}
         self.assertTrue({"ruff", "coverage"} <= names, names)
+
+
+
+class IsolatedModeSmokeTests(unittest.TestCase):
+    """H-4: 每个 CLI 入口在 `python -I` 隔离模式下都能 import wb_common 等兄弟模块。
+
+    `-I` 隐含 `-P`，脚本目录不再进 sys.path[0]；入口须自带 `_SCRIPTS_DIR`
+    自引导（F-236）。判据只看是否出现 ModuleNotFoundError —— 个别入口
+    `--help` 可能因环境（如 mcp 2.x 版本闸）返回非零，那不是本钉要管的。
+    """
+
+    def test_every_cli_imports_under_isolated_mode(self):
+        offenders = []
+        for name in sorted(os.listdir(SCRIPTS)):
+            if not name.endswith(".py"):
+                continue
+            path = os.path.join(SCRIPTS, name)
+            with open(path, encoding="utf-8") as fh:
+                if "def main(" not in fh.read():
+                    continue
+            r = subprocess.run(
+                [sys.executable, "-I", path, "--help"],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=60)
+            if "ModuleNotFoundError" in (r.stderr or ""):
+                last = (r.stderr or "").strip().splitlines()[-1]
+                offenders.append(f"{name}: {last}")
+        self.assertEqual(offenders, [], "\n".join(offenders))
 
 
 if __name__ == "__main__":

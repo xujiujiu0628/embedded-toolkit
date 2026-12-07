@@ -38,6 +38,15 @@ import json
 import os
 import re
 import sys
+# F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
+# 显式自引导，隔离模式下也能解析同目录兄弟模块。
+import sys as _sys
+from pathlib import Path as _Path
+
+_SCRIPTS_DIR = _Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in _sys.path:
+    _sys.path.insert(0, str(_SCRIPTS_DIR))
+
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -298,8 +307,11 @@ def rule_r4(project, findings):
         for fn in files:
             if fn.lower().endswith((".c",)) and os.path.join(root, fn) != test_root:
                 src_files.append(os.path.join(root, fn))
+    # M-3: 整词/分隔符锚定 —— 旧写法无边界, "scan.c" 里的 can 会被误当 CAN 总线.
+    _COMM_RE = re.compile(
+        r"(?:^|[^a-z0-9])(i2c|spi|uart|usart|sensor|mpu|oled|dht|hc05|can)(?:[^a-z0-9]|$)")
     comm = [p for p in src_files
-            if re.search(r"i2c|spi|uart|usart|sensor|mpu|oled|dht|hc05|can", os.path.basename(p).lower())]
+            if _COMM_RE.search(os.path.basename(p).lower())]
     if not comm:
         return
     has_fault_test = False
