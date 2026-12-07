@@ -92,8 +92,11 @@ class PinMappingCrosscheckTests(unittest.TestCase):
                                   f"{row['function']} 不在 ref 关系表信号集里")
                     self.assertEqual(signal_to_pin[row["function"]], pin)
                     checked += 1
-        # 当前数据面只有 CAN（无关系表），此断言数应为 0；补数据后自动生效。
-        self.assertGreaterEqual(checked, 0)
+        # 当前数据面只有 CAN（无关系表），checked 恒为 0。这里钉死现状：
+        # 一旦补入带 _relationships.pins 的外设而 checked 仍是 0，说明该
+        # 外设的行没被比对（或 ref 侧关系表缺 pins），应把本断言改成实际
+        # 对数——恒真断言会让这条检查悄悄失效。
+        self.assertEqual(checked, 0)
 
     def test_tim_ch_pins_match_ref_relationships(self):
         rel = self.ref["_relationships"]

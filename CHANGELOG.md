@@ -143,6 +143,10 @@
   没有可推导形态，硬编码真值等于把敏感词公开，故只提供注入缝
   `ETK_EXTRA_PRIVATE_PATTERNS`（分号分隔正则串）：未设=空表、默认行为不变，
   非法正则立刻抛 `ValueError` 并点名变量，不静默忽略。
+  **复审修复（2026-12-07）**: 删 WB-05 条目时误把同段两条**仍开放**的
+  限制一并删掉（UART 补丁发布门禁脆弱性、贡献者两坑）；已原样恢复。
+  接线钉改为子进程重导入后检查 `FORBIDDEN`（原实现只比长度，自证）；
+  注释里写明 `.py` 中「被转义的双分隔符字面量」是继承自模式 1 的已知盲区。
   **顺带**: F-1 条目的 personal-dir 叙述字面量改为 `<sep>` 占位（原文以 git
   历史为锚，F-261 同口径）；否则新兜底会命中账目段自己的描述。
   **测试**: `python -m unittest tests.test_source_hygiene_paths
@@ -219,6 +223,12 @@
   `contextlib.nullcontext`（模拟修复前无锁）后线程用例立刻失败
   （`PermissionError: 另一个程序正在使用此文件`）—— 说明钉确实咬得住并发
   丢更新，而不是恒绿摆设；恢复锁后 33/33 OK。
+  **复审修复（2026-12-07）**: ① 加锁前不再调用会 `sys.exit` 的
+  `_feedback_dir()`——改为 `_project_feedback_dir()` 返回 None 时退化为
+  不加锁（真正的落盘路径仍会给出同样的报错），修掉「陌生人 clone 下
+  纯逻辑单测被 exit 1 打死、CI 五个 job 全红」的回归；新增回归钉
+  `CalibrationWithoutProjectRootTests`。② 删除 `return eid` 后的重复死代码。
+  ③ 模块 docstring 的「无锁、单会话假设」说明同步改写。
   **顺带**: `test_d1_valid_outcomes_still_has_no_calibration_weight` 原来取函数后 1200 字符做断言窗，加锁缩进后窗口不够；改为切到下一个顶层 `def`（钉意不变，判定面反而更严）。
 
 - **F-271 (docs+test, 跨平台): Linux 真机模板 + pin-mapping 交叉校验；GAP-F-21 补数裁定**（本条即记账 commit）:
@@ -240,6 +250,9 @@
   （有 `_relationships.pins` 的外设逐行比对，CAN 无关系表只做前两条）、
   gen-maps `tim_ch_pins` 与 ref 关系表 TIM2-4 十二对逐脚互证。补数落地时
   这些检查自动生效。
+  **复审修复（2026-12-07）**: 交叉校验里 `checked` 的恒真断言改为
+  `assertEqual(checked, 0)`（钉住「当前只有 CAN」的现状，补数后必须同步改），
+  否则该检查会永远静默通过。
   **测试**: `python -m unittest tests.test_pin_mapping
   tests.test_pin_mapping_crosscheck` → 24/24 OK。
 

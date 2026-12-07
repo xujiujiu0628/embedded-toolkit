@@ -614,6 +614,29 @@ class ConcurrentLogEventTests(unittest.TestCase):
         self.assertEqual(len({e["id"] for e in db["events"]}), 16)
         shutil.rmtree(ws, ignore_errors=True)
 
+class CalibrationWithoutProjectRootTests(unittest.TestCase):
+    """F-270 复审回归: 无工程根时 update_calibration 不得抢先 sys.exit。
+
+    旧实现加锁前调 `_feedback_dir()`，在"陌生人 clone"（仓根无 .workbench）
+    里直接 exit 1——纯逻辑单测（mock 掉 load/save）会被误杀，CI 五个 job
+    全红。现在无目录时退化为不加锁，把报错留给真正的 load/save 路径。
+    """
+
+    def test_update_calibration_does_not_exit_without_project_root(self):
+        ws = tempfile.mkdtemp()
+        old = os.getcwd()
+        os.chdir(ws)
+        try:
+            with mock.patch.object(feedback_db, "load_calibration",
+                                   return_value={"build_fix": {}}), \
+                    mock.patch.object(feedback_db, "save_calibration"):
+                feedback_db.update_calibration(
+                    {"pipeline": "build_fix", "error_code": "E1",
+                     "outcome": "fixed"})
+        finally:
+            os.chdir(old)
+            shutil.rmtree(ws, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

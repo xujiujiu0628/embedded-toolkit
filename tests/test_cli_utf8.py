@@ -65,7 +65,9 @@ class CliUtf8BeforeArgparseTests(unittest.TestCase):
                 if not utf8:
                     offenders.append(f"{name}: main() 未调用 force_utf8_streams()")
                     continue
-                parse = _call_linenos(fn, {"parse_args", "parse_known_args"})
+                # verify.py 经模块级 _parse_args() 间接解析, 也计入。
+                parse = _call_linenos(fn, {"parse_args", "parse_known_args",
+                                            "_parse_args"})
                 if parse and min(utf8) > min(parse):
                     offenders.append(
                         f"{name}: force_utf8_streams() 在 parse_args 之后 "

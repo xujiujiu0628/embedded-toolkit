@@ -7,12 +7,13 @@
     python feedback_db.py --similar <error_code>   # 搜索相似事件
     python feedback_db.py --calibrate               # 导出校准数据
 
-Note: feedback_db.json and calibration.json use load-modify-save cycles without
-file locking. This is safe for single-session CLI usage (serialized via subprocess
-calls). If concurrent writers are added, use a write-to-temp + os.replace() pattern.
+Note (F-270): feedback_db.json / calibration.json 的读改写现在持跨进程锁
+（wb_common.file_lock, POSIX flock / Windows msvcrt），写入走
+atomic_write_json（tmp + fsync + os.replace）。并发写入不再互相覆盖。
 """
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -217,18 +218,16 @@ def log_event(event_data: dict | FeedbackEvent) -> str:
 
     return eid
 
-    # 更新校准
-    update_calibration(event_dict)
-
-    return eid
-
-
 def update_calibration(event_dict: dict) -> None:
     """根据事件结果更新 calibration.json"""
-    # F-270: 读改写持锁 —— 两个进程同时 update_calibration 时,
-    # 后写的整份 cal 会覆盖先写的计数 (丢更新)。锁序恒为
-    # feedback_db -> calibration, 与 log_event 一致, 不成环。
-    with file_lock(os.path.join(_feedback_dir(), "calibration.json")):
+    # F-270: 读改写持锁 —— 两个进程同时 update_calibration 时, 后写的
+    # 整份 cal 会覆盖先写的计数 (丢更新)。无工程根 (库调用方/纯逻辑单测)
+    # 时不抢先 exit: 真正的落盘路径 (load/save) 会经 _feedback_dir() 给出
+    # 同样的可行动报错; 这里只负责"有目录就加锁"。
+    fb_dir = _project_feedback_dir()
+    lock = (file_lock(os.path.join(fb_dir, "calibration.json"))
+            if fb_dir else contextlib.nullcontext())
+    with lock:
         cal = load_calibration()
         pipeline = event_dict.get("pipeline", "build_fix")
         outcome = event_dict.get("outcome", "")

@@ -42,6 +42,7 @@ test_exemption_list_is_empty_and_minimal 钉住; 若未来确需为某文件开�
 """
 import os
 import re
+import sys
 import subprocess
 import unittest
 
@@ -84,9 +85,14 @@ _IDENTITY_PATTERNS = (_FORBIDDEN_PRIVATE_WS, _FORBIDDEN_USER_HOME)
 # F-266: 通用兜底——不依赖任何真实值、也不依赖私有词表，只锚"个人目录"
 # 这一结构形态。此前模式 1 只钉旧工作区根字面量、模式 3 只钉纯数字用户名，
 # 换成另一台机器的用户名/另一块盘就全部漏网，等于"只拦自己已知的那一处"。
+#
+# 已知盲区（继承自模式 1，不是本次新增）：本判据要求单分隔符，所以 `.py`
+# 源码里用普通字符串写的 `C:\\Users\\alice`（真实泄漏的常见形态）
+# 不会命中；命中的是 raw 字符串/文档里的单分隔符形态。要覆盖转义形态须
+# 对 .py 先做 unicode_escape 解码再扫，属判据变更（须重跑全仓基线）。
 # 口径与 tests/test_failure_hints.py 的 `_MAINTAINER_PATH` 对齐，但**要求
-# 前后都是单分隔符**：源码/文档里"转义后的双分隔符"形态（讲路径长什么样）
-# 不是真实机器路径，不能被误红。
+# 前后都是单分隔符**：命中 raw 字符串/文档里的单分隔符形态；`.py` 里
+# 被转义的双分隔符字面量是已知盲区（见下），不误红。
 _FORBIDDEN_WIN_USER_DIR = re.compile(
     r"(?<![A-Za-z])[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/]",
     re.IGNORECASE)
@@ -246,10 +252,24 @@ class GenericFallbackPatternTests(unittest.TestCase):
         self.assertIn("ETK_EXTRA_PRIVATE_PATTERNS", str(ctx.exception))
 
     def test_env_injection_is_wired_into_forbidden_list(self):
-        # import 期读取的注入缝必须真的进扫描面, 而不是算完就扔。
-        self.assertEqual(len(_EXTRA_PATTERNS),
-                         len(_compile_extra_private_patterns(
-                             os.environ.get("ETK_EXTRA_PRIVATE_PATTERNS"))))
+        """真接线检查: 带环境变量 import 本模块, 模式必须出现在 FORBIDDEN 里。
+
+        只比 `_EXTRA_PATTERNS` 的长度是自证——把 FORBIDDEN 末尾的
+        `+ list(_EXTRA_PATTERNS)` 删掉也不会红。故开子进程重导入一次。
+        """
+        code = (
+            "import sys; sys.path.insert(0, 'tests');"
+            "import test_source_hygiene_paths as m;"
+            "print(any(p.pattern == 'secretws'"
+            " for p in m.TrackedFilePathHygieneTests.FORBIDDEN))")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env = dict(os.environ, ETK_EXTRA_PRIVATE_PATTERNS="secretws")
+        out = subprocess.run(
+            [sys.executable, "-c", code], cwd=root,
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", env=env, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.strip(), "True")
 
 
 if __name__ == "__main__":
