@@ -150,5 +150,18 @@ class IsolatedModeSmokeTests(unittest.TestCase):
         self.assertEqual(offenders, [], "\n".join(offenders))
 
 
+
+class ReadmeInstallDocsTests(unittest.TestCase):
+    """H-1 路线 B: README 只宣传可编辑安装, 不再给 `pip install .` 的错误用法。"""
+
+    def test_readme_does_not_advertise_non_editable_install(self):
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("pip install -e .", text)
+        import re
+        self.assertIsNone(re.search(r"(?m)^\s*pip install \.\s", text),
+                          "README 仍把 `pip install .` 当可用命令 (不支持)")
+
+
 if __name__ == "__main__":
     unittest.main()

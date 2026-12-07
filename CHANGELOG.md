@@ -256,6 +256,26 @@
   **测试**: `python -m unittest tests.test_pin_mapping
   tests.test_pin_mapping_crosscheck` → 24/24 OK。
 
+- **F-272 (fix+test, verify): 预检/门禁早退统一走 `_output` —— `--json` 不再零字节、`--junit-xml` 必落盘**（H-2）:
+  `_prepare_context`（无工程根/配置非法/ESP 混配/legacy 空断言/版本不足）、`_run_pipeline`（期望清单非法/物理清单 blocked）、`_run_flash_step`/`_run_capture_step`（设备锁占用/HIL 门禁拒绝）共 10 处直接 `print(stderr)+sys.exit`，绕过唯一出口，`--json` 下 stdout 0 字节、JUnit 不落盘。改抛 `PreflightError(SystemExit)`（保留退出码与既有 `assertRaises(SystemExit)` 预期），`main()` 先于 `SystemExit` 捕获并走 `_output`。退出码不变（1=预检/2=锁或 HIL）。新增 `tests/test_verify_preflight_envelope.py`（4 条子进程端到端 + 3 条单测）。连带订正 `test_esp_config_failfast` 里"stdout 必空"的旧契约断言（那正是本单要消灭的缺陷）。
+- **F-273 (fix+test, expectations): `patterns` 非法正则 + `record` 并存不再抛未捕获异常**（H-3）:
+  `item_rule_errors` 已在 E5 记非法正则，`record` 分支又直接 `re.compile(pats[0])` 取命名组 → `re.PatternError` 崩掉 lint。改为编译失败跳过命名组比对（只留 E5）。新增 `tests/test_expectations_rule_errors.py`。
+- **F-274 (fix+test, CLI): `mcp_server`/`fault_lint`/`physical_checklist`/`mutation` 补 `-I` 自引导**（H-4）:
+  `python -I <script> --help` 报 `ModuleNotFoundError: wb_common`。补 `_SCRIPTS_DIR` 自引导（F-236 同款）。新增 `tests/test_pyproject_manifest.IsolatedModeSmokeTests` 扫全部 CLI 入口。
+- **F-275 (fix+test, release): G3 回滚恢复覆盖前的旧记录；foreign 判定改精确路径**（M-1）:
+  旧 `_rollback()` 无条件 `os.remove(rec_p)`，覆盖历史记录后回滚会连带删旧账。改为写前缓存旧字节、回滚恢复。foreign 过滤原用 `endswith` 后缀匹配，会让 `backup/.workbench/releases/<tag>.json` 误判为预期内；改为 `_porcelain_path()` 解析真实路径精确比对。新增 `tests/test_release_rollback.py`。
+- **F-276 (fix+test, physical_gate): `physical_gate_failed` 触发失败现场落盘；workspace 兜底 + 隐藏子进程**（M-2）:
+  `verify.py` 仅对 `fail/timing_fail` 存现场，`physical_gate_failed` 的 failure_context 分支成半死路径 → 并入判定。`physical_gate.step_physical_gate` 的 `workspace=None` 先兜底 `os.getcwd()`（原 `os.path.join(None,…)` 抛 TypeError）；`Popen` 补 `**hidden_subprocess_kwargs()`。新增物理门控兜底/静态钉用例。
+- **F-277 (fix+test, hooks+lint): hooks 只拦新增代码行；fault_lint R4 整词匹配**（M-3）:
+  `block-malloc.sh` 对整段 diff grep，删除 `malloc`/注释提到都误拦 → 改为只看 `^+` 新增行并排除注释；`block-hal-delay` 注释过滤覆盖缩进注释。`fault_lint` 通信模块正则无词界，`scan.c` 的 `can` 误报 R4 → 加分隔符锚定。新增 hooks 删除/注释放行与 fault_lint `scan.c` 阴性用例。
+- **F-278 (fix+test, tests): 清零 pytest 线程未捕获异常告警**（M-4）:
+  `test_serial_control_lines._FakeServerSock` 缺 `accept()`，`_accept_loop` 抛 `AttributeError`。补 `accept()` 抛 `OSError` 让循环体面退出；全量 pytest 归零告警。
+- **F-279 (refactor, 清理): 收编重复实现 / 删死代码 / 删多余 reconfigure / esp 边界结构化**（M-5）:
+  `sha256_file_or_none` 收编 verify 与 esp_runtime 双份实现；删 `verify` 里 build_has_errors 不可达分支；`handoff_guard` 去重复 `_git` 调用、`release_audit` 去未用变量；删 release/fault_lint/physical_checklist 里多余的手写 `reconfigure`；`esp_runtime` 的 `build_timeout`/`flash.timeout` 非法值改返回结构化 error、`run_idf` 缺 powershell 时返回结构化错误而非裸 `FileNotFoundError`。新增对应单测。
+- **F-280 (docs, 测试卫生): 归并文件重复注记清理**（L-1）:
+  F-269 归并后，新目标文件顶部模块 docstring 与首个 `# ── merged from … ──` 段内容重复。按"注释块 == 模块 docstring"判定自动清理 21 个文件里的重复块（代码零变更）。本地 ignored 产物（build/ 等）按仓库"build 产物不清理"约定保留，未动。
+- **F-281 (docs+ci, 打包): `pip install .` 定位收窄为"仅支持 `pip install -e .`"**（H-1，维护者选路线 B）:
+  `pip install .` 装成独立 wheel 后 `TOOLKIT_ROOT` 指向 `site-packages/Lib`，`data/`、`machine.example.json`、入口子进程全失效（已实测 rc=1）。按路线 B：README 删掉 `pip install .` 用法并加显式说明、已知限制加一条；CI `package-smoke` 增真实命令冒烟（`etk-rm-lookup --list`、`etk-gen-periph …`）；新增 README 契约钉禁止再宣传非可编辑安装。真要支持独立安装须走路线 A（数据随包 + `python -m` 子进程，F-168 暂缓）。
 - **F-247 (ci, 补账): hw-smoke 真机 runner 启用两笔 — machine.json 注入 + 自托管 runner 改用本机 Python**:
   **① 注入步骤**（`3371aef`）: 新增 Provision 步骤，由仓库变量
   `HW_MACHINE_JSON` 指向本机源文件复制进 `GITHUB_WORKSPACE`；未设置即

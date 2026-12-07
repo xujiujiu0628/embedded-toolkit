@@ -211,13 +211,17 @@ ESP-PILOT-OK tick=1
 ### 安装方式（可选）
 
 源码树里直接用 `python scripts/xxx.py` 即可，**不安装也能跑全链路**。
-想要全局命令、或把工具库装进别的 venv：
+想要全局命令、或把工具库装进别的 venv（**只支持可编辑安装**）：
 
 ```bash
-pip install -e .          # 开发态：改源码立即生效
-pip install .             # 安装态：模块进 site-packages
+pip install -e .          # 唯一支持的安装形态：模块可 import，资源仍指回源码树
 etk-verify --help         # 8 个 etk-* 入口，清单见 pyproject.toml
 ```
+
+> **不支持 `pip install .`（非可编辑安装）**：运行期资源（`data/`、
+> `config/`、`VERSION`、`machine.example.json`）与入口脚本的子进程协作都
+> 依赖源码树布局，`TOOLKIT_ROOT` 会解析到 `site-packages/Lib` 导致资源与
+> 入口失效。本库定位是「源码树工作台」；PyPI 发布见 F-168（暂缓）。
 
 - 入口：`etk-verify` / `etk-release` / `etk-release-audit` / `etk-gcc-build` /
   `etk-expectations-lint` / `etk-gen-periph` / `etk-rm-lookup` / `etk-hardfault`
@@ -473,7 +477,9 @@ CI 与只读工具（`rm_lookup` / `fsd_coverage` / `expectations_lint` 等纯�
 本区只登记**今天仍存在**的限制，每条的影响/规避/处置史一律以
 [CHANGELOG](CHANGELOG.md) 为准（已闭合项不留本区）：
 
-- **Linux 真机烧录/采集未验证**（F-031，部分闭合）——Linux 上测试套、离线工具
+- **不支持非可编辑安装（`pip install .`）**——运行期资源与入口子进程都
+  依赖源码树布局；仅支持源码直跑与 `pip install -e .`（F-168 暂缓 PyPI 发布）。
+  详见「安装方式（可选）」。- **Linux 真机烧录/采集未验证**（F-031，部分闭合）——Linux 上测试套、离线工具
   与 sim-demo 无板闭环全量可跑（CI 每 push 实证），真机烧录仅 Windows 验证过；
   udev 规则、OpenOCD/RTT 与 ESP32 串口的操作模板见
   [`docs/linux-hardware.md`](docs/linux-hardware.md)（模板，非验收记录）。
