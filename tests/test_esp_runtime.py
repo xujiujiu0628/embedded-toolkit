@@ -613,3 +613,42 @@ class StepCaptureUartResetModeTests(unittest.TestCase):
             _run_idf=spy)
         self.assertEqual(seen.get("idf_path"), r"D:\idf55")
         self.assertEqual(seen.get("tools_path"), r"D:\tools55")
+
+class InvalidTimeoutTests(unittest.TestCase):
+    """M-5.5: 非法 timeout 返回结构化 error, 不抛裸 ValueError。"""
+
+    def test_build_timeout_invalid_returns_error(self):
+        called = []
+
+        def _run(*_a, **_k):
+            called.append(1)
+            return {"status": "ok", "output": ""}
+
+        r = esp_runtime.step_build_idf({"idf": {"build_timeout": "abc"}},
+                                       _run_idf=_run)
+        self.assertEqual(r["status"], "error")
+        self.assertIn("build_timeout", r["message"])
+        self.assertEqual(called, [], "非法 timeout 不该起子进程")
+
+    def test_flash_timeout_invalid_returns_error(self):
+        r = esp_runtime.step_flash_esptool(
+            {"port": "COM3", "timeout": "x"}, ".",
+            _run_idf=lambda *_a, **_k: {"status": "ok", "output": ""})
+        self.assertEqual(r["status"], "error")
+        self.assertIn("timeout", r["message"])
+
+
+class RunIdfPlatformTests(unittest.TestCase):
+    """M-5.5: 非 Windows (无 powershell) 时 run_idf 返回结构化 error。"""
+
+    def test_missing_powershell_returns_structured_error(self):
+        def boom(*_a, **_k):
+            raise FileNotFoundError("powershell")
+
+        with mock.patch.object(esp_runtime, "resolve_idf_path",
+                               return_value="C:/idf"), \
+                mock.patch.object(esp_runtime, "_idf_env", return_value={}):
+            r = esp_runtime.run_idf(["idf.py build"], 5, ".", _run=boom)
+        self.assertEqual(r["status"], "error")
+        self.assertIn("Windows", r["message"])
+

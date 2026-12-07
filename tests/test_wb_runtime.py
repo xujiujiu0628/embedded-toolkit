@@ -27,16 +27,6 @@ import wb_runtime  # noqa: E402
 
 
 # ── merged from tests/test_f245_tail.py ──
-# F-245: 尾部模块（wb_runtime / failure_context / evidence_export / audit）补测。
-# 
-# ## 覆盖对象
-# 
-# - `wb_runtime`：`save_local_config` 的损坏拒绝与新建、`normalize_path_with_base`；
-# - `failure_context`：timing_fail / physical_gate_failed / XPASS / missing 四种
-#   agent_hint；
-# - `evidence_export`：`render_release_summary` 的非列表字段坏型注记；
-# - `phase_minus_one`：`check_kb_coverage` 的 PARTIAL 分支、`load_issues` 缺失；
-# - `release_audit`：`main` 的 --tag/--all 文本与 JSON 出口。
 
 class WbRuntimeTests(unittest.TestCase):
     def test_save_local_config_refuses_corrupt(self):

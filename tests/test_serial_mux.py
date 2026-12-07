@@ -34,21 +34,6 @@ import serial_mux  # noqa: E402
 
 
 # ── merged from tests/test_f238_serial_mux.py ──
-# F-238: serial_mux 的端口探测、状态查询、停止与 CLI 派发补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/serial_mux.py` 此前 37% 覆盖（2026-11-02 实测）：`find_free_port` /
-# `wait_for_tcp_server` / `status_mux` / `stop_mux` / `main` 均未执行。服务本体
-# （`SerialMuxServer.run` 的真串口转发）仍需真实端口，不在本批范围。
-# 
-# ## 夹具
-# 
-# - state 读改写用模块引用替换（`load_workspace_state_for_update` /
-#   `_mutate_mux_state` / `is_mux_alive`）；
-# - `os` 用只代理 `path`、覆写 `kill` 的替身直接赋值（避免 test_stub_ratchet
-#   的 B 式全局打桩判据）；
-# - socket 同样直接赋值替换，不绑真实端口（`find_free_port` 的成功路径除外）。
 
 class _CaptureOut(io.StringIO):
     def reconfigure(self, **_kwargs):

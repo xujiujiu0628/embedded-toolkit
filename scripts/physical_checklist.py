@@ -48,9 +48,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
 
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
-for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+# M-5.4: 模块 import 期不再 reconfigure; main() 开头 force_utf8_streams() 已覆盖。
 
 CHECKLIST_REL = os.path.join(".workbench", "physical-checklist.json")
 # 消息里用正斜杠: reason 会进 verify 的 JSON 输出, 被金比对钉住, 不能带平台分隔符

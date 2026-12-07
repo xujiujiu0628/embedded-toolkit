@@ -28,18 +28,6 @@ import rm_lookup  # noqa: E402
 
 
 # ── merged from tests/test_f239_rm_lookup.py ──
-# F-239: rm_lookup 的关系查询与 CLI 路由补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/rm_lookup.py` 此前 71% 覆盖（2026-11-02 实测）：`search_relationships`
-# 的全部关系/类型别名/模糊建议分支、`format_rel_result`，以及 `main()` 的
-# --rel / --list / 无参帮助路由未执行。pins / 配方 / 人读输出的数据面已由
-# `test_rm_lookup_pins.py` 与 `test_rm_lookup_human_output.py` 覆盖。
-# 
-# ## 夹具
-# 
-# 关系查询用合成 ref 字典（分支判定），CLI 路由用仓内真实 ref.json（只读）。
 
 REF = {
     "_relationships": {

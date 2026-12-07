@@ -32,21 +32,6 @@ import serial_runtime  # noqa: E402
 
 
 # ── merged from tests/test_f239_serial_runtime.py ──
-# F-239: serial_runtime 的配置解析 / 连接骨架 / mux 探测补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/serial_runtime.py` 此前 64% 覆盖（2026-11-02 实测）：`get_serial_config`
-# 的优先级与自动扫描、`resolve_serial_config` / `connect_serial` 两条公共骨架、
-# `is_mux_alive` / `get_mux_info` / `config_matches_mux`、`scan_serial_ports`
-# 的成功路径未执行。
-# 
-# ## 夹具
-# 
-# - `serial` / `serial.tools.list_ports` 用 sys.modules 注入假模块（导入发生在
-#   函数内），用完还原；
-# - socket / os 用直接赋值替身（避免 test_stub_ratchet 的 B 式全局打桩判据）；
-# - state 读写用模块引用替换。
 
 class _Port:
     def __init__(self, device="COM3", vid=0x1A86, pid=0x7523):

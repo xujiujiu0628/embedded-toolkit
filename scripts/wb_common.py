@@ -254,6 +254,21 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def sha256_file_or_none(path):
+    """文件字节摘要; 路径为空/不存在/不可读返回 None (不编造摘要)。
+
+    M-5.1: 收编 verify._sha256_file 与 esp_runtime._sha256_file 双份实现。
+    与 sha256_file 的区别: 后者保持「读不到就抛」的严格契约, 本函数给
+    「缺文件 = None」的宽容契约, 供 config attestation / elf 比对这类
+    「文件本来就可能不在」的调用点用。"""
+    if not path:
+        return None
+    try:
+        return sha256_file(path)
+    except OSError:
+        return None
+
+
 def force_utf8_streams():
     """stdout/stderr 强制 UTF-8 (F-157 P2-3: 五处 reconfigure 咒语收编)。
 

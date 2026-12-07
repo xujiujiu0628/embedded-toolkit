@@ -104,7 +104,6 @@ def audit_record(ws, tag, rel_path):
     if rc != 0 or not out:
         _check(checks, "R2", "fail", f"tag 不存在: {tag} (本地丢 tag 或从未打过)")
     else:
-        _, head, _ = _git(["rev-parse", "HEAD"], ws)
         tag_commit = out
         rec_head = record.get("git_head", "")
         if tag_commit != rec_head:

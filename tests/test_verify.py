@@ -33,20 +33,6 @@ import verify  # noqa: E402
 
 
 # ── merged from tests/test_f244_verify.py ──
-# F-244: verify.py 的脚本执行封装 / 构建分析步骤 / 信封与预检补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/verify.py` 此前 84% 覆盖（2026-11-02 实测）：`run_py` 的四态
-# （成功/无输出/超时/坏 JSON）、`step_build`/`step_analyze` 的 keil 桥分支、
-# `cli_expectations`、`_release_hw_lease`、`_fail_fast_on_bad_patterns`、
-# `_run_doctor` 的 strict 出口、`_fail_with_envelope` 与 `_prepare_context` 的
-# 三条早退未执行。
-# 
-# ## 夹具
-# 
-# `subprocess` 用直接赋值替身（避免 test_stub_ratchet 的 B 式判据）；
-# `_keil_bridge_paths` / `run_py` / `doctor_report` 等模块引用替换；不接硬件。
 
 def _run_py_with(proc=None, exc=None):
     calls = []

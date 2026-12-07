@@ -49,8 +49,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
 
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+# M-5.4: 模块 import 期不再 reconfigure; main() 开头 force_utf8_streams() 已覆盖。
 
 SKIP_DIRS = {"drivers", "thirdparty", "build", ".git", "tests", "docs",
              ".workbench", "managed_components", "node_modules", "__pycache__",

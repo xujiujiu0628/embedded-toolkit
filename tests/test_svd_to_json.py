@@ -32,18 +32,6 @@ import svd_to_json  # noqa: E402
 
 
 # ── merged from tests/test_f237_svd_to_json.py ──
-# F-237: svd_to_json 的 CLI 与解析基元补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/svd_to_json.py` 此前 63% 覆盖（2026-11-02 实测）：`main()` 整段
-# （--list / --periph / --all / --merge / 错误分支）从未执行，另有
-# `parse_bit_range`、`parse_dim_element_group` 等基元缺测。
-# 
-# ## 夹具
-# 
-# 临时目录里合成最小 SVD（两个外设：标量寄存器 + dimElementGroup 数组），
-# 不依赖 Keil Pack / ST 官方 SVD，CI 陌生人克隆路径也能跑。
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
