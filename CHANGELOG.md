@@ -8,6 +8,22 @@
 > 口径: v0.12 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
 
+- **F-267 (ci+pack, 打包): 可选依赖收口 + 安装形态跨平台冒烟 job**（本条即记账 commit）:
+  **缺口**: `pyproject.toml` 只有硬依赖 `pyserial`; MCP SDK 一直只在
+  `requirements-mcp.txt` 里, `pip install -e ".[mcp]"` 不可用。Console 入口与
+  py-modules 清单虽有静态钉 (F-236), 但"装完之后真的能跑"没有任何机检——
+  源码树 `python scripts/xxx.py` 全绿掩盖了安装形态的漏件。
+  **处置**: ① `[project.optional-dependencies]` 新增 `mcp`（与
+  `requirements-mcp.txt` 逐条同步, 新钉双向比对）与 `dev`（ruff/coverage）;
+  ② `ci.yml` 新增 `package-smoke` job（ubuntu + windows, py3.12）：
+  `pip install -e ".[mcp]"` → 8 个 `etk-* --help` 逐条跑 → `import mcp_server`
+  并断言 `main` 可调用; ③ 清掉 `coverage-gate` 两条多余的
+  `--omit="*/legacy/*"`（`scripts/legacy/` 已无受跟踪 .py, 参数是死配置）。
+  **本地实证（2026-12-07）**: 临时 venv `pip install -e ".[mcp]"` rc=0；
+  8 个入口 `--help` 全 rc=0；`import mcp_server` → `callable(main)=True`。
+  **测试**: `python -m unittest tests.test_pyproject_manifest` → 5/5 OK
+  （新增 `OptionalDependencyManifestTests` 两条）。
+
 - **F-266 (docs+test, 卫生): 已知限制状态对齐 + 路径脱敏机检加通用兜底与注入缝**（本条即记账 commit）:
   **漂移**: README「已知限制」仍挂着三条已闭合项——F-232（锁面收口）、
   F-233（`rm_lookup --pins ""`）、GAP-F-20（共享向量命名，F-225 已收口）。
