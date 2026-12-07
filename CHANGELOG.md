@@ -8,44 +8,6 @@
 > 口径: v0.12 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
 
-- **F-267 (ci+pack, 打包): 可选依赖收口 + 安装形态跨平台冒烟 job**（本条即记账 commit）:
-  **缺口**: `pyproject.toml` 只有硬依赖 `pyserial`; MCP SDK 一直只在
-  `requirements-mcp.txt` 里, `pip install -e ".[mcp]"` 不可用。Console 入口与
-  py-modules 清单虽有静态钉 (F-236), 但"装完之后真的能跑"没有任何机检——
-  源码树 `python scripts/xxx.py` 全绿掩盖了安装形态的漏件。
-  **处置**: ① `[project.optional-dependencies]` 新增 `mcp`（与
-  `requirements-mcp.txt` 逐条同步, 新钉双向比对）与 `dev`（ruff/coverage）;
-  ② `ci.yml` 新增 `package-smoke` job（ubuntu + windows, py3.12）：
-  `pip install -e ".[mcp]"` → 8 个 `etk-* --help` 逐条跑 → `import mcp_server`
-  并断言 `main` 可调用; ③ 清掉 `coverage-gate` 两条多余的
-  `--omit="*/legacy/*"`（`scripts/legacy/` 已无受跟踪 .py, 参数是死配置）。
-  **本地实证（2026-12-07）**: 临时 venv `pip install -e ".[mcp]"` rc=0；
-  8 个入口 `--help` 全 rc=0；`import mcp_server` → `callable(main)=True`。
-  **测试**: `python -m unittest tests.test_pyproject_manifest` → 5/5 OK
-  （新增 `OptionalDependencyManifestTests` 两条）。
-
-- **F-266 (docs+test, 卫生): 已知限制状态对齐 + 路径脱敏机检加通用兜底与注入缝**（本条即记账 commit）:
-  **漂移**: README「已知限制」仍挂着三条已闭合项——F-232（锁面收口）、
-  F-233（`rm_lookup --pins ""`）、GAP-F-20（共享向量命名，F-225 已收口）。
-  该区自称"已闭合项不留本区"，实况自相矛盾，会把已修的问题读成现存限制。
-  **处置**: 三条整段移除（处置史在各条目，信息零丢失）；`OPENSOURCE_READY.md`
-  顶部把"2026-09-01 历史快照"写进标题行，并按 `gh api repos/xujiujiu0628/
-  embedded-toolkit` 实测补记 2026-12-07 复查：`has_discussions=false`、
-  `security_and_analysis` 无 private vulnerability reporting 条目——两项是
-  GitHub 网页端设置，代码 PR 无法代劳。
-  **机检加固**: `tests/test_source_hygiene_paths.py` 原模式只钉旧工作区根
-  字面量与纯数字用户名，换台机器/换块盘即漏网。新增两条**形态兜底**：① 任意
-  盘符 + `Users` / `Documents and Settings` 目录（要求前后都是单分隔符——
-  源码里转义后的双分隔符叙述不误红）；② POSIX `/home/<name>/` 与
-  `/Users/<name>/`，`runner`（GitHub Actions 固定用户名）显式放行。私有仓库名
-  没有可推导形态，硬编码真值等于把敏感词公开，故只提供注入缝
-  `ETK_EXTRA_PRIVATE_PATTERNS`（分号分隔正则串）：未设=空表、默认行为不变，
-  非法正则立刻抛 `ValueError` 并点名变量，不静默忽略。
-  **顺带**: F-1 条目的 personal-dir 叙述字面量改为 `<sep>` 占位（原文以 git
-  历史为锚，F-261 同口径）；否则新兜底会命中账目段自己的描述。
-  **测试**: `python -m unittest tests.test_source_hygiene_paths
-  tests.test_failure_hints` → 16/16 OK。
-
 - **F-260 (ci, flake): `test_pump_drains_without_blocking_writer` 在 coverage-gate 抖动一次 — ready 15s 超时，rerun 通过**（本条即记账 commit）:
   **现象**: v0.12 封袋后首跑 CI run `46831084103`，coverage-gate job 单红：
   `test_openocd_startup_wait.StderrPumpDrainTests.test_pump_drains_without_blocking_writer`
@@ -163,6 +125,82 @@
 > 未验证（如实分层）: F-255 的两工程真机（只经 host 替身与静态闸）——F-254 已于
 > 11-18 真机 A/B 验证，见该条；
 > Renode 时钟拉伸不可测；F-253 的 RTT 环指针自动修复未做。
+
+- **F-266 (docs+test, 卫生): 已知限制状态对齐 + 路径脱敏机检加通用兜底与注入缝**（本条即记账 commit）:
+  **漂移**: README「已知限制」仍挂着三条已闭合项——F-232（锁面收口）、
+  F-233（`rm_lookup --pins ""`）、GAP-F-20（共享向量命名，F-225 已收口）。
+  该区自称"已闭合项不留本区"，实况自相矛盾，会把已修的问题读成现存限制。
+  **处置**: 三条整段移除（处置史在各条目，信息零丢失）；`OPENSOURCE_READY.md`
+  顶部把"2026-09-01 历史快照"写进标题行，并按 `gh api repos/xujiujiu0628/
+  embedded-toolkit` 实测补记 2026-12-07 复查：`has_discussions=false`、
+  `security_and_analysis` 无 private vulnerability reporting 条目——两项是
+  GitHub 网页端设置，代码 PR 无法代劳。
+  **机检加固**: `tests/test_source_hygiene_paths.py` 原模式只钉旧工作区根
+  字面量与纯数字用户名，换台机器/换块盘即漏网。新增两条**形态兜底**：① 任意
+  盘符 + `Users` / `Documents and Settings` 目录（要求前后都是单分隔符——
+  源码里转义后的双分隔符叙述不误红）；② POSIX `/home/<name>/` 与
+  `/Users/<name>/`，`runner`（GitHub Actions 固定用户名）显式放行。私有仓库名
+  没有可推导形态，硬编码真值等于把敏感词公开，故只提供注入缝
+  `ETK_EXTRA_PRIVATE_PATTERNS`（分号分隔正则串）：未设=空表、默认行为不变，
+  非法正则立刻抛 `ValueError` 并点名变量，不静默忽略。
+  **顺带**: F-1 条目的 personal-dir 叙述字面量改为 `<sep>` 占位（原文以 git
+  历史为锚，F-261 同口径）；否则新兜底会命中账目段自己的描述。
+  **测试**: `python -m unittest tests.test_source_hygiene_paths
+  tests.test_failure_hints` → 16/16 OK。
+
+- **F-267 (ci+pack, 打包): 可选依赖收口 + 安装形态跨平台冒烟 job**（本条即记账 commit）:
+  **缺口**: `pyproject.toml` 只有硬依赖 `pyserial`; MCP SDK 一直只在
+  `requirements-mcp.txt` 里, `pip install -e ".[mcp]"` 不可用。Console 入口与
+  py-modules 清单虽有静态钉 (F-236), 但"装完之后真的能跑"没有任何机检——
+  源码树 `python scripts/xxx.py` 全绿掩盖了安装形态的漏件。
+  **处置**: ① `[project.optional-dependencies]` 新增 `mcp`（与
+  `requirements-mcp.txt` 逐条同步, 新钉双向比对）与 `dev`（ruff/coverage）;
+  ② `ci.yml` 新增 `package-smoke` job（ubuntu + windows, py3.12）：
+  `pip install -e ".[mcp]"` → 8 个 `etk-* --help` 逐条跑 → `import mcp_server`
+  并断言 `main` 可调用; ③ 清掉 `coverage-gate` 两条多余的
+  `--omit="*/legacy/*"`（`scripts/legacy/` 已无受跟踪 .py, 参数是死配置）。
+  **本地实证（2026-12-07）**: 临时 venv `pip install -e ".[mcp]"` rc=0；
+  8 个入口 `--help` 全 rc=0；`import mcp_server` → `callable(main)=True`。
+  **测试**: `python -m unittest tests.test_pyproject_manifest` → 5/5 OK
+  （新增 `OptionalDependencyManifestTests` 两条）。
+
+- **F-268 (fix+test, CLI): 22 个入口统一在 argparse 之前切 UTF-8 —— Windows 控制台 help 乱码/UnicodeEncodeError 收口**（本条即记账 commit）:
+  **现象（实测）**: PowerShell 里 `python scripts/serial_mux.py --help`，中文
+  描述整段乱码；同类入口在 cp936 控制台打印中文 help 会 UnicodeEncodeError
+  rc=1。此前 verify/release/gcc_build 各自写了一份 `sys.stdout.reconfigure`
+  咒语，其余 22 个 `main()` 没有——逐脚本各写一份必然漂移。
+  **处置**: 所有含模块级 `main()` 的脚本统一在 `argparse` 之前调用
+  `wb_common.force_utf8_streams()`（F-157 收编版，本次补 `errors="replace"`：
+  终端编不出的字符降级为替代符，不让一个字符把整段诊断输出变成 traceback）。
+  新增静态钉 `tests/test_cli_utf8.py`：AST 扫每个 `main()`，既查"有没有调"，
+  也查"调用行号早于 parse_args"。
+  **实证（2026-12-07）**: 修复前 `serial_mux --help` 在 PowerShell 下乱码；
+  修复后同一命令在 PowerShell 与 Git Bash 下中文均正常。未设
+  `PYTHONIOENCODING` 的条件下 22 个入口逐个 `--help` rc=0（`mcp_server` 因
+  本机 mcp 2.x 按 F-256 设计拒绝启动，与本次无关）。
+  **CRLF 项**: 复核后无改动——hooks 行为测试本就以 `newline="\n"` 写夹具并
+  显式 `core.autocrlf=false`，不受 Windows 全局 autocrlf 影响。
+  **测试**: `python -m unittest tests.test_cli_utf8` → 3/3 OK。
+
+- **F-269 (refactor, tests): 62 个工单编号测试文件按被测模块归并成 39 个模块测试文件**（本条即记账 commit）:
+  **动机**: tests/ 里 `test_f237_*`～`test_f246_*` 共 62 个文件按"哪张工单"
+  而不是"测哪个模块"组织，找某模块的测试要翻工单号；同模块的补测散落在
+  3~6 个文件里。
+  **做法**: 单模块文件整文件并入 `<模块>.py`；跨模块的 8 个文件按测试类
+  拆分到各自模块（类所需的模块级 helper 随类走）。合并脚本按 AST 取顶层
+  语句，重名（`_FakeProc` / `_cfg` / `ROOT` 等 13 组）用 token 级改名解决，
+  源文件 docstring 转注释保留出处。
+  **守恒证据**: 合并前后用 AST 逐类计数——HEAD 2320 个 `test*` 方法，合并后
+  2323（= 2320 + 本次新增 `test_cli_utf8` 3 条），零丢失；全量
+  `unittest discover` 2379 例 OK（skipped=4）。ruff 与
+  `coverage_lint --strict` 全绿；`test_stub_ratchet` 快照零变动（62 个源
+  文件本来就没有全局打桩条目）。
+  **文件面**: tests/ 184 → 144 个 .py。目标文件按模块命名（如
+  `test_openocd_gdb.py`、`test_serial_mux.py`、`test_verify.py`），合并来源
+  在文件内以 `# ── merged from tests/<原名> ──` 标注。
+  **自查修复**: 首轮合并把 `test_hw_lease.CrashRecoveryTests` 误判为启动引导
+  （该类体内含 `sys.path.insert` 的子进程片段）而漏并；AST 计数对账发现后
+  收窄判定（仅模块级语句才算引导）并单独重跑，测试数守恒。
 
 - **F-247 (ci, 补账): hw-smoke 真机 runner 启用两笔 — machine.json 注入 + 自托管 runner 改用本机 Python**:
   **① 注入步骤**（`3371aef`）: 新增 Provision 步骤，由仓库变量

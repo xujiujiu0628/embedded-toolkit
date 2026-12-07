@@ -43,6 +43,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
 
 from runtime_common import now_iso, output_json
 from wb_common import TOOLKIT_ROOT, atomic_write_json  # noqa: E402  (F-219 D6: atomic_write_json = meta 旁车原子写)
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 DEFAULT_DEVICE = "stlink"
 POLL_INTERVAL = 0.2   # --lease-wait 有界等待的轮询间隔 (秒)
@@ -229,6 +230,7 @@ def holder_info(device: str = DEFAULT_DEVICE) -> dict | None:
 def main() -> int:
     """人工排查入口: status / acquire / release。自动化调用方走 API
     (verify.py / openocd_run.py 已接入), 本 CLI 供"锁被谁占着"手工排查。"""
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     ap = argparse.ArgumentParser(description="机器级设备锁 (F-145)")
     ap.add_argument("--device", default=DEFAULT_DEVICE)
     sub = ap.add_subparsers(dest="cmd", required=True)

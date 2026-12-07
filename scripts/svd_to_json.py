@@ -36,6 +36,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from wb_common import atomic_write_json
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 
 def parse_bit_range(bit_range_str):
@@ -465,6 +466,7 @@ def list_peripherals(svd_path):
 
 
 def main():
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     parser = argparse.ArgumentParser(
         description="CMSIS SVD XML → JSON deterministic register extraction",
         formatter_class=argparse.RawDescriptionHelpFormatter,

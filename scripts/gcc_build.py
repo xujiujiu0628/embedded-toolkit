@@ -48,6 +48,7 @@ from wb_runtime import (  # noqa: E402
     workspace_root,
     update_state_entry,
 )
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 MAKE_JOBS = 8
 
@@ -228,6 +229,7 @@ def _run_make(project_dir: Path, action: str, target: str, log_file: Path,
 
 
 def main() -> None:
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     parser = argparse.ArgumentParser(
         description="GNU 工具链构建 (make + gcc.toolchain 派发的编译器: "
                     "arm-none-eabi / riscv-wch-elf)")

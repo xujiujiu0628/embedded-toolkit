@@ -6,6 +6,8 @@
 修复: 无既有 feedback 目录时返回首选 .workbench/feedback 供 makedirs 创建;
 仅真正未找到工程根才返回 None/exit 1。
 """
+
+
 import json
 import os
 import shutil
@@ -14,6 +16,11 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import io
+from contextlib import redirect_stderr
+from types import SimpleNamespace
+from contextlib import redirect_stdout
+from io import StringIO
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
@@ -203,6 +210,331 @@ class SameSecondEventIdTests(unittest.TestCase):
         eid = feedback_db.log_event({"pipeline": "verify", "id": "vf_manual_1",
                                      "outcome": "pass"})
         self.assertEqual(eid, "vf_manual_1")
+
+
+# ── merged from tests/test_f237_feedback_db.py ──
+# F-237: feedback_db 的统计/相似检索/校准导出与 CLI 补测。
+# 
+# ## 覆盖对象
+# 
+# `scripts/feedback_db.py` 此前 68% 覆盖（2026-11-02 实测）：`main()` 的
+# --stats / --similar / --calibrate / JSON 解析错误四个出口，以及
+# `get_pipeline_stats`、`find_similar`、`export_calibration` 从未执行。
+# 落账主路径与首账死锁回归已由 `test_feedback_db.py` 覆盖，本文件只补查询面。
+# 
+# ## 夹具
+# 
+# 临时工程 `.workbench/config.json`，事件经真实 CLI `--log` 落盘后再查，
+# 不手写 events/*.json —— 保证测的是"写进去再读出来"的完整链。
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+SCRIPT__f237_feedback_db = os.path.join(SCRIPTS, "feedback_db.py")
+
+
+def _run__f237_feedback_db(cwd: str, *args: str) -> subprocess.CompletedProcess:
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    return subprocess.run(
+        [sys.executable, SCRIPT__f237_feedback_db, *args],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=cwd, timeout=60, env=env,
+    )
+
+
+class FeedbackQueryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.proj = os.path.join(self.tmp.name, "proj")
+        os.makedirs(os.path.join(self.proj, ".workbench"))
+        with open(os.path.join(self.proj, ".workbench", "config.json"), "w", encoding="utf-8") as fh:
+            fh.write("{}")
+
+    def _log(self, payload: dict) -> subprocess.CompletedProcess:
+        return _run__f237_feedback_db(self.proj, "--log", json.dumps(payload))
+
+    def test_stats_on_empty_calibration_is_zero(self):
+        proc = _run__f237_feedback_db(self.proj, "--stats", "build_fix")
+        self.assertEqual(proc.returncode, 0)
+        stats = json.loads(proc.stdout)
+        self.assertEqual(stats["total_events"], 0)
+        self.assertEqual(stats["success_rate_pct"], 0)
+
+    def test_stats_aggregate_logged_events(self):
+        self._log({"pipeline": "build_fix", "error_code": "E01", "outcome": "fixed", "rounds": 1})
+        self._log({"pipeline": "build_fix", "error_code": "E01", "outcome": "still_broken", "rounds": 3})
+        proc = _run__f237_feedback_db(self.proj, "--stats", "build_fix")
+        self.assertEqual(proc.returncode, 0)
+        stats = json.loads(proc.stdout)
+        self.assertEqual(stats["total_events"], 2)
+        self.assertEqual(stats["fixed"], 1)
+        self.assertEqual(stats["success_rate_pct"], 50.0)
+        self.assertEqual(stats["by_key"]["E01"]["attempts"], 2)
+        self.assertEqual(stats["by_key"]["E01"]["avg_rounds"], 2.0)
+
+    def test_similar_sorts_fixed_first(self):
+        self._log({"pipeline": "build_fix", "error_code": "E02", "outcome": "still_broken"})
+        self._log({"pipeline": "build_fix", "error_code": "E02", "outcome": "fixed"})
+        proc = _run__f237_feedback_db(self.proj, "--similar", "E02")
+        self.assertEqual(proc.returncode, 0)
+        similar = json.loads(proc.stdout)
+        self.assertEqual([item["outcome"] for item in similar], ["fixed", "still_broken"])
+
+    def test_similar_skips_index_entries_with_missing_detail(self):
+        self._log({"pipeline": "build_fix", "error_code": "E03", "outcome": "fixed"})
+        events_dir = os.path.join(self.proj, ".workbench", "feedback", "events")
+        for name in os.listdir(events_dir):
+            os.remove(os.path.join(events_dir, name))
+        proc = _run__f237_feedback_db(self.proj, "--similar", "E03")
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(json.loads(proc.stdout), [])
+
+    def test_calibrate_exports_pipeline_data(self):
+        self._log({"pipeline": "hardfault", "fault_type": "HardFault", "outcome": "fixed"})
+        proc = _run__f237_feedback_db(self.proj, "--calibrate")
+        self.assertEqual(proc.returncode, 0)
+        cal = json.loads(proc.stdout)
+        self.assertEqual(cal["hardfault"]["HardFault"]["attempts"], 1)
+
+    def test_invalid_json_exits_one(self):
+        proc = _run__f237_feedback_db(self.proj, "--log", "{not json")
+        self.assertEqual(proc.returncode, 1)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["status"], "error")
+        self.assertIn("JSON parse error", payload["message"])
+
+    def test_no_arguments_prints_help(self):
+        proc = _run__f237_feedback_db(self.proj)
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("--stats", proc.stdout)
+
+
+class PipelineStatsUnitTests(unittest.TestCase):
+    def test_unknown_pipeline_returns_zeroes(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            os.makedirs(os.path.join(tmp, ".workbench"))
+            with open(os.path.join(tmp, ".workbench", "config.json"), "w", encoding="utf-8") as fh:
+                fh.write("{}")
+            old = os.getcwd()
+            os.chdir(tmp)
+            try:
+                stats = feedback_db.get_pipeline_stats("__never_seen__")
+            finally:
+                os.chdir(old)
+        self.assertEqual(stats["total_events"], 0)
+        self.assertEqual(stats["success_rate_pct"], 0)
+
+
+# ── merged from tests/test_f244_feedback_db_extra.py ──
+# F-244: feedback_db 的目录解析 / 损坏重建 / ID 生成补测。
+# 
+# ## 覆盖对象
+# 
+# `scripts/feedback_db.py` 此前 85% 覆盖（2026-11-02 实测）：`_project_feedback_dir`
+# 的三种目录形态、`_feedback_dir` 缺工程根早退、`_load_json_or_rebuild` 的
+# 损坏隔离与备份失败两条告警、`make_event_id` 的未知流水线前缀与时间戳清洗、
+# `log_event` 的未知 pipeline/outcome 告警未执行。
+# 
+# ## 夹具
+# 
+# 临时工程 + 直接赋值替换 `os`（避免 test_stub_ratchet 的 B 式判据）。
+
+class FeedbackDirTests(unittest.TestCase):
+    def test_embeddedskills_preferred_when_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".embeddedskills", "feedback"))
+            with mock.patch.object(feedback_db, "find_project_root", return_value=tmp):
+                self.assertTrue(feedback_db._project_feedback_dir().endswith("feedback"))
+
+    def test_default_workbench_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(feedback_db, "find_project_root", return_value=tmp):
+                path = feedback_db._project_feedback_dir()
+        self.assertTrue(path.replace("\\", "/").endswith(".workbench/feedback"))
+
+    def test_no_project_root_exits_one(self):
+        err = io.StringIO()
+        with mock.patch.object(feedback_db, "find_project_root", return_value=None), \
+                redirect_stderr(err):
+            with self.assertRaises(SystemExit) as ctx:
+                feedback_db._feedback_dir()
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertIn("未找到工程根", err.getvalue())
+
+
+class RebuildTests(unittest.TestCase):
+    def test_corrupt_file_moved_aside(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "db.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("{broken")
+            err = io.StringIO()
+            with redirect_stderr(err):
+                data = feedback_db._load_json_or_rebuild(path, {"x": 1}, "db.json")
+            self.assertEqual(data, {"x": 1})
+            self.assertTrue(os.path.isfile(path + ".corrupt"))
+            self.assertIn("从空库重建", err.getvalue())
+
+    def test_backup_failure_warns_but_rebuilds(self):
+        fake_os = SimpleNamespace(
+            path=os.path,
+            replace=lambda *a: (_ for _ in ()).throw(OSError("locked")))
+        old = feedback_db.os
+        feedback_db.os = fake_os
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "db.json")
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write("{broken")
+                err = io.StringIO()
+                with redirect_stderr(err):
+                    data = feedback_db._load_json_or_rebuild(path, {"x": 1}, "db.json")
+        finally:
+            feedback_db.os = old
+        self.assertEqual(data, {"x": 1})
+        self.assertIn("备份失败", err.getvalue())
+
+
+class EventIdTests(unittest.TestCase):
+    def test_known_prefix(self):
+        self.assertTrue(feedback_db.make_event_id(
+            "hardfault", "2026-11-02T10:20:30").startswith("hf_"))
+
+    def test_unknown_prefix_and_cleaning(self):
+        eid = feedback_db.make_event_id("weird", "2026-11-02T10:20:30")
+        self.assertEqual(eid, "ev_20261102_102030")
+
+
+class LogEventWarningTests(unittest.TestCase):
+    def test_unknown_pipeline_and_outcome_warn(self):
+        with tempfile.TemporaryDirectory() as ws:
+            os.makedirs(os.path.join(ws, ".workbench"))
+            with open(os.path.join(ws, ".workbench", "config.json"), "w", encoding="utf-8") as fh:
+                fh.write("{}")
+            old_cwd = os.getcwd()
+            os.chdir(ws)
+            err = io.StringIO()
+            try:
+                with redirect_stderr(err):
+                    feedback_db.log_event({"pipeline": "weird",
+                                           "outcome": "odd", "id": "x1"})
+            finally:
+                os.chdir(old_cwd)
+        text = err.getvalue()
+        self.assertIn("unknown pipeline", text)
+        self.assertIn("unknown outcome", text)
+
+
+# ── merged from tests/test_f237_cli_inprocess.py ──
+# F-237: CLI 入口的进程内调用补测（覆盖率可计量）。
+# 
+# ## 为什么另起一层
+# 
+# `tests/test_f237_*.py` 里的 CLI 用例走子进程，验证的是**真实退出码**；
+# 但 `coverage run` 默认不追踪子进程，那些行在报告里仍是未覆盖。本文件在
+# 进程内调 `main()`（patched argv + 重定向 stdout/stderr + 捕获 SystemExit），
+# 让 CLI 分支真正进入覆盖率账本。两层并存：子进程钉 rc，进程内钉覆盖。
+# 
+# ## 纪律
+# 
+# - 每个用例跑完恢复 `sys.argv` / cwd / 模块全局（`cube_usercode` 有
+#   `_bind_roots` 缓存，必须复位，否则用例间互相污染）；
+# - 断言看真实输出片段，不只看"没抛异常"。
+
+def _call(main_func, *argv):
+    """进程内调 main(): 返回 (rc, stdout, stderr)；SystemExit 转 rc。
+
+    直接赋值 sys.argv 并在 finally 恢复，不用 ``mock.patch.object(sys, ...)``
+    —— 后者会被 test_stub_ratchet 记为新增全局打桩（B 式）；本层只需要
+    一个可恢复的 argv 替换，不涉及全局库对象置桩。
+    """
+    old_argv = sys.argv
+    sys.argv = ["prog", *argv]
+    out, err = StringIO(), StringIO()
+    rc = None
+    try:
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                rc = main_func()
+            except SystemExit as exc:
+                rc = exc.code if exc.code is not None else 0
+    finally:
+        sys.argv = old_argv
+    return rc, out.getvalue(), err.getvalue()
+
+
+class FeedbackDbCliInProcessTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        os.makedirs(os.path.join(self.tmp.name, ".workbench"))
+        with open(os.path.join(self.tmp.name, ".workbench", "config.json"), "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        self._old_cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, self._old_cwd)
+
+    def test_log_then_stats(self):
+        payload = json.dumps({"pipeline": "build_fix", "error_code": "E09", "outcome": "fixed"})
+        rc, out, _ = _call(feedback_db.main, "--log", payload)
+        self.assertIsNone(rc)
+        self.assertEqual(json.loads(out)["status"], "ok")
+        rc, out, _ = _call(feedback_db.main, "--stats", "build_fix")
+        self.assertEqual(json.loads(out)["total_events"], 1)
+
+    def test_calibrate(self):
+        _call(feedback_db.main, "--log", json.dumps(
+            {"pipeline": "hardfault", "fault_type": "HardFault", "outcome": "fixed"}))
+        rc, out, _ = _call(feedback_db.main, "--calibrate")
+        self.assertIn("hardfault", json.loads(out))
+
+    def test_invalid_json_exits_one(self):
+        rc, out, _ = _call(feedback_db.main, "--log", "{bad")
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out)["status"], "error")
+
+    def test_no_arguments_prints_help(self):
+        rc, out, _ = _call(feedback_db.main)
+        self.assertIsNone(rc)
+        self.assertIn("--stats", out)
+
+
+# ── merged from tests/test_f245_feedback_and_mcp.py ──
+# F-245: feedback_db 的相似检索 / 校准导出 / MCP build_server 补测。
+# 
+# ## 覆盖对象
+# 
+# - `feedback_db.find_similar` / `export_calibration`（88% →）；
+# - `mcp_server.build_server` 与 `main` 的 SDK 成功路径（85% →）：用注入的
+#   假 `mcp` 包驱动，不安装真实 SDK。
+# 
+# ## 夹具
+# 
+# 临时工程 + sys.modules 注入假 MCP 模块（用完还原）。
+
+class FindSimilarTests(unittest.TestCase):
+    def test_similar_sorted_and_calibration_exported(self):
+        with tempfile.TemporaryDirectory() as ws:
+            os.makedirs(os.path.join(ws, ".workbench"))
+            with open(os.path.join(ws, ".workbench", "config.json"), "w", encoding="utf-8") as fh:
+                fh.write("{}")
+            old = os.getcwd()
+            os.chdir(ws)
+            try:
+                feedback_db.log_event({"pipeline": "build_fix", "error_code": "E42",
+                                       "outcome": "still_broken"})
+                feedback_db.log_event({"pipeline": "build_fix", "error_code": "E42",
+                                       "outcome": "fixed"})
+                similar = feedback_db.find_similar("E42")
+                cal = feedback_db.export_calibration()
+            finally:
+                os.chdir(old)
+        self.assertEqual([s["outcome"] for s in similar], ["fixed", "still_broken"])
+        self.assertEqual(cal["build_fix"]["E42"]["attempts"], 2)
 
 
 if __name__ == "__main__":

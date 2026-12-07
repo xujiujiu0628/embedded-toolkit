@@ -99,6 +99,7 @@ from capture_semihosting import (run_semihosting_session,  # noqa: E402  (F-061:
 from capture_sim import (DEFAULT_MACHINE, SimTimeout,  # noqa: E402  (F-150: sim 后端)
                          resolve_qemu, run_sim_session)
 import esp_runtime  # noqa: E402  (F-174: builder=idf / flash=esptool / capture=uart 三后端)
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 GCC_BUILD = os.path.join(TOOLKIT_ROOT, "scripts", "gcc_build.py")         # 默认后端 (builder=gcc)
 # Keil 退役桥 (2026-09-05 F-067b 拆 archive): 仓内不再保留 keil_*.py,
@@ -877,6 +878,7 @@ def main():
     ——与"失败现场诚实化"的承诺对齐。③ 属校验时机问题, 见
     _fail_fast_on_bad_patterns。
     """
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     args = _parse_args()
 
     global _JUNIT_OUT

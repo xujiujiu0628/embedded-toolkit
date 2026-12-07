@@ -47,6 +47,7 @@ from openocd_runtime import (  # noqa: E402
     update_state_entry,
     workspace_root,
 )
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 
 def build_openocd_cmd(
@@ -197,6 +198,7 @@ def resolve_openocd_params(args, project_config: dict, state_lookup: dict) -> di
 
 
 def main() -> None:
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     parser = argparse.ArgumentParser(description="OpenOCD ITM 输出捕获")
     parser.add_argument("--exe", default=None, help="openocd 路径")
     parser.add_argument("--board", default=None, help="board 配置文件")

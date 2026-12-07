@@ -19,6 +19,8 @@ r"""F-178 (WB-20260920-04, H-2 + M-10) cube_usercode 数据保全回归钉。
 用例走 CLI 子进程 (rc 语义即真实退出码); ⑤ 需注入复制中途失败, 走模块内
 mock (子进程内无法注入)。
 """
+
+
 import json
 import os
 import shutil
@@ -28,21 +30,32 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import io
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from io import StringIO
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(ROOT, "scripts", "cube_usercode.py")
-
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "scripts"))
 
 import cube_usercode  # noqa: E402
 
-# ── 载荷: 全部是真实 C 代码里极常见的反斜杠字面量 ──
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+SCRIPT = os.path.join(ROOT, "scripts", "cube_usercode.py")
+
+
 PLAIN = "  int counter = 0;"
-# ① printf 的 \r\n 转义 (串口打印必用)
+
+
 PAYLOAD_CRLF = '  printf("hi\\r\\n");'
-# ② \0 字符字面量
+
+
 PAYLOAD_NUL = "  char c = '\\0';"
-# ③ 正文含 \d 的注释 (re replacement 的非法转义)
+
+
 PAYLOAD_BACKD = "  // match \\d+ digits"
 
 
@@ -470,6 +483,705 @@ class BackupSwapRollbackTests(unittest.TestCase):
 
         self.assertEqual(read_bytes(old_main), before,
                          "回滚后 BACKUP_DIR 内容不是旧备份 (半新/空)")
+
+
+# ── merged from tests/test_f237_cube_usercode.py ──
+# F-237: cube_usercode 的 diff / main / 空目录分支补测。
+# 
+# ## 覆盖对象
+# 
+# `scripts/cube_usercode.py` 此前 58% 覆盖（2026-11-02 实测）：`cmd_diff`
+# 整段、`main` 派发、以及 backup/restore 的"没有文件/没有备份"分支从未执行。
+# 数据保全主路径（逐字节保真/事务化/原子交换）已由 `test_cube_usercode.py`
+# 覆盖，本文件只补命令面，不重复钉那些契约。
+# 
+# ## 夹具
+# 
+# 临时工程 = `.workbench/config.json` + `Core/Src|Inc` + `.cube_backup`；
+# 走 CLI 子进程（rc 即真实退出码），与既有测试同口径。
+
+ROOT__f237_cube_usercode = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+SCRIPTS = os.path.join(ROOT__f237_cube_usercode, "scripts")
+
+
+SCRIPT__f237_cube_usercode = os.path.join(SCRIPTS, "cube_usercode.py")
+
+
+def _write__f237_cube_usercode(path: str, text: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def _block(name: str, code: str) -> str:
+    return f"/* USER CODE BEGIN {name} */\n{code}\n/* USER CODE END {name} */\n"
+
+
+def _make_project(tmpdir: str, with_backup: bool = True) -> str:
+    proj = os.path.join(tmpdir, "proj")
+    _write__f237_cube_usercode(os.path.join(proj, ".workbench", "config.json"), json.dumps({}))
+    _write__f237_cube_usercode(os.path.join(proj, "Core", "Src", "main.c"), _block("2", "int x = 1;"))
+    if with_backup:
+        _write__f237_cube_usercode(os.path.join(proj, ".cube_backup", "Core", "Src", "main.c"),
+               _block("2", "int x = 2;"))
+    return proj
+
+
+def _run(proj: str, *args: str) -> subprocess.CompletedProcess:
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    return subprocess.run(
+        [sys.executable, SCRIPT__f237_cube_usercode, *args],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=proj, timeout=120, env=env,
+    )
+
+
+class ProjectRootTests(unittest.TestCase):
+    def test_missing_workbench_marker_exits_one(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proc = _run(tmp, "diff")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("未找到工程根", proc.stderr)
+
+
+class EmptyProjectTests(unittest.TestCase):
+    def test_backup_without_cubemx_files_exits_one(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = os.path.join(tmp, "proj")
+            _write__f237_cube_usercode(os.path.join(proj, ".workbench", "config.json"), "{}")
+            proc = _run(proj, "backup")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("没有找到 CubeMX 生成的文件", proc.stdout)
+
+    def test_restore_without_backup_exits_one(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = _make_project(tmp, with_backup=False)
+            proc = _run(proj, "restore")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("没有找到备份目录", proc.stdout)
+
+    def test_default_action_is_restore(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = _make_project(tmp, with_backup=False)
+            proc = _run(proj)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("没有找到备份目录", proc.stdout)
+
+    def test_invalid_action_rejected_by_argparse(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = _make_project(tmp)
+            proc = _run(proj, "bogus")
+        self.assertEqual(proc.returncode, 2)
+
+
+class DiffTests(unittest.TestCase):
+    def test_diff_without_backup_exits_one(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = _make_project(tmp, with_backup=False)
+            proc = _run(proj, "diff")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("没有找到备份目录", proc.stdout)
+
+    def test_changed_block_reported(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = _make_project(tmp)
+            proc = _run(proj, "diff")
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("[CHANGED]", proc.stdout)
+        self.assertIn("USER CODE 2", proc.stdout)
+
+    def test_identical_blocks_are_silent(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = _make_project(tmp, with_backup=False)
+            _write__f237_cube_usercode(os.path.join(proj, ".cube_backup", "Core", "Src", "main.c"),
+                   _block("2", "int x = 1;"))
+            proc = _run(proj, "diff")
+        self.assertEqual(proc.returncode, 0)
+        self.assertNotIn("[CHANGED]", proc.stdout)
+
+    def test_new_file_reported(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = _make_project(tmp)
+            _write__f237_cube_usercode(os.path.join(proj, "Core", "Src", "gpio.c"),
+                   _block("2", "int g = 0;"))
+            proc = _run(proj, "diff")
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("[NEW]", proc.stdout)
+        self.assertIn("gpio.c", proc.stdout)
+
+    def test_cleared_block_warns(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = _make_project(tmp)
+            _write__f237_cube_usercode(os.path.join(proj, "Core", "Src", "main.c"), _block("2", ""))
+            proc = _run(proj, "diff")
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("清空了此区块", proc.stdout)
+
+    def test_added_block_notes_new_content(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = _make_project(tmp, with_backup=False)
+            _write__f237_cube_usercode(os.path.join(proj, ".cube_backup", "Core", "Src", "main.c"),
+                   _block("2", ""))
+            _write__f237_cube_usercode(os.path.join(proj, "Core", "Src", "main.c"),
+                   _block("2", "int x = 1;"))
+            proc = _run(proj, "diff")
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("新增了内容", proc.stdout)
+
+
+# ── merged from tests/test_f239_cube_usercode.py ──
+# F-239: cube_usercode 的 backup/restore 主路径进程内补测。
+# 
+# ## 覆盖对象
+# 
+# `scripts/cube_usercode.py` 此前 69% 覆盖（2026-11-02 实测）：`cmd_backup`
+# 与 `cmd_restore` 的落盘/注入主路径此前只走子进程用例（coverage 不追踪）。
+# 本文件在进程内调 `main()`，把备份、恢复、冲突提示纳入覆盖率账本。
+# 
+# ## 夹具
+# 
+# 临时工程 = `.workbench/config.json` + `Core/Src/main.c`；模块全局
+# （`PROJECT_ROOT` 等）每例复位，cwd 用 addCleanup 还原。
+
+def _block__f239_cube_usercode(name, code):
+    return f"/* USER CODE BEGIN {name} */\n{code}\n/* USER CODE END {name} */\n"
+
+
+class CubeRoundTripTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.proj = os.path.join(self.tmp.name, "proj")
+        os.makedirs(os.path.join(self.proj, ".workbench"))
+        os.makedirs(os.path.join(self.proj, "Core", "Src"))
+        self.main_c = os.path.join(self.proj, "Core", "Src", "main.c")
+        self._write(self.main_c, _block__f239_cube_usercode("2", "int x = 1;"))
+        with open(os.path.join(self.proj, ".workbench", "config.json"), "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        self._old_cwd = os.getcwd()
+        self._reset()
+        self.addCleanup(self._restore)
+
+    @staticmethod
+    def _write(path, text):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def _reset(self):
+        for name in ("PROJECT_ROOT", "CORE_SRC", "CORE_INC", "BACKUP_DIR"):
+            setattr(cube_usercode, name, None)
+
+    def _restore(self):
+        os.chdir(self._old_cwd)
+        self._reset()
+
+    def _call(self, action):
+        out, err = io.StringIO(), io.StringIO()
+        old_argv = sys.argv
+        sys.argv = ["cube_usercode.py", action]
+        os.chdir(self.proj)
+        self._reset()
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                try:
+                    rc = cube_usercode.main()
+                except SystemExit as exc:
+                    rc = exc.code if exc.code is not None else 0
+        finally:
+            sys.argv = old_argv
+            self._reset()
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_backup_then_restore_round_trip(self):
+        rc, out, _ = self._call("backup")
+        self.assertEqual(rc, 0)
+        self.assertIn("[OK] 已备份 1 个文件", out)
+        backup = os.path.join(self.proj, ".cube_backup", "Core", "Src", "main.c")
+        self.assertTrue(os.path.isfile(backup))
+
+        # CubeMX 重生成后 USER CODE 区块变空
+        self._write(self.main_c, _block__f239_cube_usercode("2", ""))
+        rc, out, _ = self._call("restore")
+        self.assertEqual(rc, 0)
+        self.assertIn("[OK] 恢复完成", out)
+        with open(self.main_c, encoding="utf-8") as fh:
+            self.assertIn("int x = 1;", fh.read())
+
+    def test_restore_conflict_when_markers_missing(self):
+        rc, _, _ = self._call("backup")
+        self.assertEqual(rc, 0)
+        self._write(self.main_c, "int no_markers = 0;\n")
+        rc, out, _ = self._call("restore")
+        self.assertEqual(rc, 0)
+        self.assertIn("无 USER CODE 标记", out)
+
+    def test_backup_without_files_exits_one(self):
+        os.remove(self.main_c)
+        rc, out, _ = self._call("backup")
+        self.assertEqual(rc, 1)
+        self.assertIn("没有找到 CubeMX 生成的文件", out)
+
+    def test_diff_after_backup_is_silent(self):
+        self._call("backup")
+        rc, out, _ = self._call("diff")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("[CHANGED]", out)
+
+
+# ── merged from tests/test_f240_cube_extract.py ──
+# F-240: cube_usercode 的初始化/循环/头文件提取器补测。
+# 
+# ## 覆盖对象
+# 
+# `scripts/cube_usercode.py` 此前 74% 覆盖（2026-11-02 实测）：`_extract_init_code`、
+# `_extract_loop_code` 的常规路径与 `_extract_header_code`（自定义 include /
+# semihost 声明 / fputc 宏）未执行。花括号/字符串态扫描的边界已由
+# `test_cube_usercode.py` 的 LoopCodeBraceTests 覆盖，本文件只补提取器主路径。
+# 
+# ## 夹具
+# 
+# 纯字符串输入，不落盘。
+
+class ExtractInitCodeTests(unittest.TestCase):
+    def test_code_between_last_mx_init_and_while(self):
+        content = (
+            "int main(void) {\n"
+            "  MX_GPIO_Init();\n"
+            "  MX_I2C1_Init();\n"
+            "  my_setup();\n"
+            "  while (1) {\n"
+            "  }\n"
+            "}\n"
+        )
+        self.assertEqual(cube_usercode._extract_init_code(content), "my_setup();")
+
+    def test_no_mx_init_returns_empty(self):
+        self.assertEqual(cube_usercode._extract_init_code("int main(void) {}\n"), "")
+
+    def test_no_while_returns_empty(self):
+        content = "int main(void) {\n  MX_GPIO_Init();\n}\n"
+        self.assertEqual(cube_usercode._extract_init_code(content), "")
+
+
+class ExtractLoopCodeTests(unittest.TestCase):
+    def test_loop_body_extracted_and_dedented(self):
+        content = (
+            "int main(void) {\n"
+            "  while (1) {\n"
+            "    toggle();\n"
+            "    delay();\n"
+            "  }\n"
+            "}\n"
+        )
+        self.assertEqual(cube_usercode._extract_loop_code(content),
+                         "toggle();\n    delay();")
+
+    def test_no_loop_returns_empty(self):
+        self.assertEqual(cube_usercode._extract_loop_code("int main(void) {}\n"), "")
+
+
+class ExtractHeaderCodeTests(unittest.TestCase):
+    def test_custom_includes_and_semihost_kept(self):
+        content = (
+            '#include "main.h"\n'
+            '#include "extra.h"\n'
+            "extern void semihost_init(void);\n"
+            "int main(void) {\n"
+            "}\n"
+        )
+        got = cube_usercode._extract_header_code(content)
+        self.assertIn('#include "extra.h"', got)
+        self.assertIn("extern void semihost_init", got)
+        self.assertNotIn('#include "main.h"', got)
+
+    def test_fputc_macro_kept(self):
+        content = (
+            "#define DHCSR_ADDR 0xE000EDF0\n"
+            "int fputc(int c, FILE *f) { return c; }\n"
+            "int main(void) {}\n"
+        )
+        got = cube_usercode._extract_header_code(content)
+        self.assertIn("#define DHCSR_ADDR", got)
+        self.assertIn("int fputc", got)
+
+    def test_no_main_returns_empty(self):
+        self.assertEqual(cube_usercode._extract_header_code('#include "x.h"\n'), "")
+
+
+class DedentTests(unittest.TestCase):
+    def test_common_indent_removed(self):
+        self.assertEqual(cube_usercode._dedent("    a\n    b\n"), "a\nb\n")
+
+    def test_empty_returns_empty(self):
+        self.assertEqual(cube_usercode._dedent(""), "")
+
+
+# ── merged from tests/test_f244_cube_errors.py ──
+# F-244: cube_usercode 的编码回落与备份失败回收补测。
+# 
+# ## 覆盖对象
+# 
+# `scripts/cube_usercode.py` 此前 84% 覆盖（2026-11-02 实测）：`extract_user_code`
+# 的 ascii→utf-8 回落、`_dedent` 全空输入、`cmd_backup` 的复制失败与交换失败
+# 两条回收路径、`main` 缺工程根与默认动作未执行。
+# 
+# ## 夹具
+# 
+# `shutil` / `os` 用直接赋值替身（避免 test_stub_ratchet 的 B 式判据），
+# 用完还原；工程目录用临时目录。
+
+class ExtractEncodingTests(unittest.TestCase):
+    def test_non_ascii_file_falls_back_to_utf8_replace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "main.c"
+            path.write_bytes("/* USER CODE BEGIN 2 */\n中文\n/* USER CODE END 2 */\n".encode("utf-8"))
+            blocks = cube_usercode.extract_user_code(path)
+        self.assertIn("中文", blocks["2"])
+
+
+class DedentEdgeTests(unittest.TestCase):
+    def test_only_blank_lines_returned_unchanged(self):
+        self.assertEqual(cube_usercode._dedent("\n\n"), "\n\n")
+
+
+class BackupFailureTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.proj = Path(self.tmp.name) / "proj"
+        (self.proj / ".workbench").mkdir(parents=True)
+        (self.proj / "Core" / "Src").mkdir(parents=True)
+        (self.proj / "Core" / "Src" / "main.c").write_text("int x;\n", encoding="utf-8")
+        (self.proj / ".workbench" / "config.json").write_text("{}", encoding="utf-8")
+        self._old = (cube_usercode.shutil, cube_usercode.os)
+        self._cwd = os.getcwd()
+        for name in ("PROJECT_ROOT", "CORE_SRC", "CORE_INC", "BACKUP_DIR"):
+            setattr(cube_usercode, name, None)
+
+    def tearDown(self):
+        os.chdir(self._cwd)   # 临时目录清理前先离开，Windows 不许删 cwd
+        cube_usercode.shutil, cube_usercode.os = self._old
+        for name in ("PROJECT_ROOT", "CORE_SRC", "CORE_INC", "BACKUP_DIR"):
+            setattr(cube_usercode, name, None)
+
+    def _run(self, action, shutil_ns=None, os_ns=None):
+        out, err = io.StringIO(), io.StringIO()
+        old_cwd = os.getcwd()
+        old_argv = sys.argv
+        sys.argv = ["cube_usercode.py", action]
+        os.chdir(self.proj)
+        if shutil_ns:
+            cube_usercode.shutil = shutil_ns
+        if os_ns:
+            cube_usercode.os = os_ns
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                try:
+                    rc = cube_usercode.main()
+                except SystemExit as exc:
+                    rc = exc.code if exc.code is not None else 0
+        finally:
+            os.chdir(old_cwd)
+            sys.argv = old_argv
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_copy_failure_keeps_old_backup(self):
+        def _boom(*_a, **_k):
+            raise OSError("copy denied")
+
+        shutil_ns = SimpleNamespace(copy2=_boom, rmtree=lambda *a, **k: None,
+                                    which=lambda _n: "/bin/x")
+        rc, _, err = self._run("backup", shutil_ns=shutil_ns)
+        self.assertEqual(rc, 1)
+        self.assertIn("备份失败, 旧备份保持不动", err)
+
+    def test_swap_failure_rolls_back(self):
+        real_shutil = self._old[0]
+
+        def _replace_boom(*_a, **_k):
+            raise OSError("swap denied")
+
+        os_ns = SimpleNamespace(path=os.path, replace=_replace_boom,
+                                getcwd=os.getcwd, chdir=os.chdir)
+        rc, _, err = self._run("backup", os_ns=os_ns)
+        self.assertEqual(rc, 1)
+        self.assertIn("备份失败, 旧备份保持不动", err)
+        self.assertTrue(real_shutil is not None)
+
+    def test_missing_project_root_exits_one(self):
+        os.chdir(tempfile.gettempdir())
+        out, err = io.StringIO(), io.StringIO()
+        old_argv = sys.argv
+        sys.argv = ["cube_usercode.py", "backup"]
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                try:
+                    rc = cube_usercode.main()
+                except SystemExit as exc:
+                    rc = exc.code if exc.code is not None else 0
+        finally:
+            sys.argv = old_argv
+            os.chdir(self.proj)
+        self.assertEqual(rc, 1)
+        self.assertIn("未找到工程根", err.getvalue())
+
+
+# ── merged from tests/test_f245_cube_more.py ──
+# F-245: cube_usercode 的自定义 main.c 提取注入 / 跳过计数 / 落盘回滚补测。
+# 
+# ## 覆盖对象
+# 
+# `scripts/cube_usercode.py` 此前 84% 覆盖（2026-11-02 实测）：restore 的
+# "备份目录在但无生成文件"、"备份缺此文件 → skipped"、旧 main.c 完全自定义
+# （无标记）时的 init/loop/header 提取注入与提取失败冲突、落盘阶段失败回滚，
+# 以及 diff 的 NEW/清空分支。
+
+def _write__f245_cube_more(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+CUSTOM_MAIN = """#include "main.h"
+extern void semihost_init(void);
+int main(void) {
+  MX_GPIO_Init();
+  my_setup();
+  while (1) {
+    toggle();
+  }
+}
+"""
+
+
+MARKED_MAIN = """/* USER CODE BEGIN Includes */
+/* USER CODE END Includes */
+int main(void) {
+  MX_GPIO_Init();
+  /* USER CODE BEGIN 2 */
+  /* USER CODE END 2 */
+  while (1) {
+    /* USER CODE BEGIN 3 */
+    /* USER CODE END 3 */
+  }
+}
+"""
+
+
+class CubeMoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.proj = Path(self.tmp.name) / "proj"
+        _write__f245_cube_more(self.proj / ".workbench" / "config.json", "{}")
+        _write__f245_cube_more(self.proj / "Core" / "Src" / "main.c", MARKED_MAIN)
+        self._cwd = os.getcwd()
+        self._reset()
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+        self._reset()
+
+    def _reset(self):
+        for name in ("PROJECT_ROOT", "CORE_SRC", "CORE_INC", "BACKUP_DIR"):
+            setattr(cube_usercode, name, None)
+
+    def _call(self, action):
+        out, err = io.StringIO(), io.StringIO()
+        old_argv = sys.argv
+        sys.argv = ["cube_usercode.py", action]
+        os.chdir(self.proj)
+        self._reset()
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                try:
+                    rc = cube_usercode.main()
+                except SystemExit as exc:
+                    rc = exc.code if exc.code is not None else 0
+        finally:
+            sys.argv = old_argv
+            self._reset()
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_restore_with_no_cubemx_files(self):
+        _write__f245_cube_more(self.proj / ".cube_backup" / "Core" / "Src" / "main.c", MARKED_MAIN)
+        (self.proj / "Core" / "Src" / "main.c").unlink()
+        rc, out, _ = self._call("restore")
+        self.assertEqual(rc, 1)
+        self.assertIn("没有找到 CubeMX 生成的文件", out)
+
+    def test_restore_skips_file_absent_from_backup(self):
+        _write__f245_cube_more(self.proj / ".cube_backup" / "Core" / "Src" / "main.c", MARKED_MAIN)
+        _write__f245_cube_more(self.proj / "Core" / "Src" / "gpio.c", "/* USER CODE BEGIN 2 */\nx\n/* USER CODE END 2 */\n")
+        rc, out, _ = self._call("restore")
+        self.assertEqual(rc, 0)
+        self.assertIn("0 个文件已更新, 2 个跳过", out)
+
+    def test_fully_custom_old_main_is_migrated(self):
+        _write__f245_cube_more(self.proj / ".cube_backup" / "Core" / "Src" / "main.c", CUSTOM_MAIN)
+        rc, out, _ = self._call("restore")
+        self.assertEqual(rc, 0)
+        self.assertIn("[RESTORED]", out)
+        text = (self.proj / "Core" / "Src" / "main.c").read_text(encoding="utf-8")
+        self.assertIn("my_setup();", text)
+        self.assertIn("toggle();", text)
+
+    def test_fully_custom_without_extractable_code_conflicts(self):
+        _write__f245_cube_more(self.proj / ".cube_backup" / "Core" / "Src" / "main.c",
+               "int main(void) { return 0; }\n")
+        rc, out, _ = self._call("restore")
+        self.assertEqual(rc, 0)
+        self.assertIn("无法自动提取", out)
+
+    def test_commit_failure_rolls_back(self):
+        _write__f245_cube_more(self.proj / ".cube_backup" / "Core" / "Src" / "main.c",
+               MARKED_MAIN.replace("/* USER CODE END 2 */", "old code\n/* USER CODE END 2 */"))
+        calls = {"n": 0}
+
+        def _replace(src, dst):
+            calls["n"] += 1
+            raise OSError("disk full")
+
+        fake_os = SimpleNamespace(path=os.path, replace=_replace,
+                                  getcwd=os.getcwd, chdir=os.chdir)
+        old = cube_usercode.os
+        cube_usercode.os = fake_os
+        try:
+            rc, out, err = self._call("restore")
+        finally:
+            cube_usercode.os = old
+        self.assertEqual(rc, 1)
+        self.assertIn("落盘阶段", out + err)
+
+
+class DiffNewAndClearedTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.proj = Path(self.tmp.name) / "proj"
+        _write__f245_cube_more(self.proj / ".workbench" / "config.json", "{}")
+        _write__f245_cube_more(self.proj / "Core" / "Src" / "main.c",
+               "/* USER CODE BEGIN 2 */\nint x;\n/* USER CODE END 2 */\n")
+        _write__f245_cube_more(self.proj / ".cube_backup" / "Core" / "Src" / "main.c",
+               "/* USER CODE BEGIN 2 */\n\n/* USER CODE END 2 */\n")
+        self._cwd = os.getcwd()
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+        for name in ("PROJECT_ROOT", "CORE_SRC", "CORE_INC", "BACKUP_DIR"):
+            setattr(cube_usercode, name, None)
+
+    def _call(self, action):
+        out = io.StringIO()
+        old_argv = sys.argv
+        sys.argv = ["cube_usercode.py", action]
+        os.chdir(self.proj)
+        for name in ("PROJECT_ROOT", "CORE_SRC", "CORE_INC", "BACKUP_DIR"):
+            setattr(cube_usercode, name, None)
+        try:
+            with redirect_stdout(out):
+                rc = cube_usercode.main()
+        finally:
+            sys.argv = old_argv
+        return rc, out.getvalue()
+
+    def test_added_content_notes(self):
+        rc, out = self._call("diff")
+        self.assertEqual(rc, 0)
+        self.assertIn("新增了内容", out)
+
+    def test_new_file_reported(self):
+        _write__f245_cube_more(self.proj / "Core" / "Src" / "gpio.c", "/* USER CODE BEGIN 2 */\nx\n/* USER CODE END 2 */\n")
+        rc, out = self._call("diff")
+        self.assertIn("[NEW]", out)
+        self.assertIn("gpio.c", out)
+
+
+# ── merged from tests/test_f237_cli_inprocess.py ──
+# F-237: CLI 入口的进程内调用补测（覆盖率可计量）。
+# 
+# ## 为什么另起一层
+# 
+# `tests/test_f237_*.py` 里的 CLI 用例走子进程，验证的是**真实退出码**；
+# 但 `coverage run` 默认不追踪子进程，那些行在报告里仍是未覆盖。本文件在
+# 进程内调 `main()`（patched argv + 重定向 stdout/stderr + 捕获 SystemExit），
+# 让 CLI 分支真正进入覆盖率账本。两层并存：子进程钉 rc，进程内钉覆盖。
+# 
+# ## 纪律
+# 
+# - 每个用例跑完恢复 `sys.argv` / cwd / 模块全局（`cube_usercode` 有
+#   `_bind_roots` 缓存，必须复位，否则用例间互相污染）；
+# - 断言看真实输出片段，不只看"没抛异常"。
+
+def _call(main_func, *argv):
+    """进程内调 main(): 返回 (rc, stdout, stderr)；SystemExit 转 rc。
+
+    直接赋值 sys.argv 并在 finally 恢复，不用 ``mock.patch.object(sys, ...)``
+    —— 后者会被 test_stub_ratchet 记为新增全局打桩（B 式）；本层只需要
+    一个可恢复的 argv 替换，不涉及全局库对象置桩。
+    """
+    old_argv = sys.argv
+    sys.argv = ["prog", *argv]
+    out, err = StringIO(), StringIO()
+    rc = None
+    try:
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                rc = main_func()
+            except SystemExit as exc:
+                rc = exc.code if exc.code is not None else 0
+    finally:
+        sys.argv = old_argv
+    return rc, out.getvalue(), err.getvalue()
+
+
+class CubeUsercodeCliInProcessTests(unittest.TestCase):
+    """main() 会 os.chdir 到工程根并缓存模块全局，用例间必须复位。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.proj = os.path.join(self.tmp.name, "proj")
+        os.makedirs(os.path.join(self.proj, ".workbench"))
+        with open(os.path.join(self.proj, ".workbench", "config.json"), "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        os.makedirs(os.path.join(self.proj, "Core", "Src"))
+        with open(os.path.join(self.proj, "Core", "Src", "main.c"), "w", encoding="utf-8") as fh:
+            fh.write("/* USER CODE BEGIN 2 */\nint x = 1;\n/* USER CODE END 2 */\n")
+        self._old_cwd = os.getcwd()
+        self._reset_globals()
+        self.addCleanup(self._restore)
+
+    def _reset_globals(self):
+        for name in ("PROJECT_ROOT", "CORE_SRC", "CORE_INC", "BACKUP_DIR"):
+            setattr(cube_usercode, name, None)
+
+    def _restore(self):
+        os.chdir(self._old_cwd)
+        self._reset_globals()
+
+    def test_backup_then_diff(self):
+        os.chdir(self.proj)
+        rc, out, _ = _call(cube_usercode.main, "backup")
+        self.assertEqual(rc, 0)
+        self.assertIn("BACKUP", out.upper())
+        self._reset_globals()
+        rc, out, _ = _call(cube_usercode.main, "diff")
+        self.assertEqual(rc, 0)
+
+    def test_restore_without_backup_exits_one(self):
+        os.chdir(self.proj)
+        rc, out, _ = _call(cube_usercode.main, "restore")
+        self.assertEqual(rc, 1)
+        self.assertIn("没有找到备份目录", out)
+
+    def test_missing_project_root_exits_one(self):
+        os.chdir(self.tmp.name)
+        rc, _, err = _call(cube_usercode.main, "diff")
+        self.assertEqual(rc, 1)
+        self.assertIn("未找到工程根", err)
 
 
 if __name__ == "__main__":

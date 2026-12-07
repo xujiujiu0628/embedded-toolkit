@@ -37,6 +37,7 @@ import json
 import os
 import sys
 from datetime import datetime, timedelta
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -273,6 +274,7 @@ def render(ev: dict) -> str:
 
 
 def main(argv=None) -> int:
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     ap = argparse.ArgumentParser(description="物理检查清单闸")
     ap.add_argument("--project", required=True, help="工程根目录（含 .workbench/）")
     ap.add_argument("--init", action="store_true", help="生成清单模板（不覆盖已有）")
