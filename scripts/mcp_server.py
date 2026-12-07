@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 TOOLKIT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(TOOLKIT_ROOT, "scripts")
@@ -428,6 +429,7 @@ def build_server():
 
 
 def main() -> int:
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     ok, message = try_import_sdk()
     if not ok:
         print(message, file=sys.stderr)

@@ -28,6 +28,7 @@ import json
 import os
 import subprocess
 import sys
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 # verify 自身没跑成 (配置错 / 内部异常 / 用户中断) 的 status 取值
 _VERIFY_BROKEN = ("error", "internal_error", "interrupted")
@@ -171,6 +172,7 @@ def _emit(got: dict, as_json: bool) -> None:
 
 
 def main() -> int:
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     ap = argparse.ArgumentParser(description="变异枪: 改一处 → 必须红 → 还原 → 必须绿")
     ap.add_argument("--project", required=True)
     ap.add_argument("--expect-red", required=True)

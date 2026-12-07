@@ -19,6 +19,8 @@ import 或函数级引用"的文件, 取代旧"行数红线"假命题 (2026-09-0
   - legacy/ 目录豁免 (F-029 退役 keil 桥, 不强制覆盖)
   - 自身豁免: coverage_lint.py 自己的测试就是 coverage_lint_test.py
 """
+
+
 import json
 import os
 import shutil
@@ -26,6 +28,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import io
+from contextlib import redirect_stderr, redirect_stdout
+import types
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
@@ -33,6 +38,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 import coverage_lint  # noqa: E402
 
 SCRIPTS = os.path.dirname(os.path.abspath(coverage_lint.__file__))
+
+
 REPO_ROOT = os.path.dirname(SCRIPTS)
 
 
@@ -226,6 +233,187 @@ class CliTests(unittest.TestCase):
             errors="replace", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("orphan.py", r.stdout)
+
+
+# ── merged from tests/test_f239_coverage_lint.py ──
+# F-239: coverage_lint 的文本报告与 main 进程内补测。
+# 
+# ## 覆盖对象
+# 
+# `scripts/coverage_lint.py` 此前 71% 覆盖（2026-11-02 实测）：`_format_text_report`
+# 与 `main()` 只被子进程用例触达，`coverage run` 不计入报告。本文件在进程内
+# 调 main()，把 CLI 分支纳入覆盖率账本。
+# 
+# ## 夹具
+# 
+# 临时 `scripts/` + `tests/` 双目录：一个被 import 的模块（covered）+ 一个
+# 无人 import 的模块（uncovered），静态可达闭包判定即红。
+
+def _run(argv):
+    out, err = io.StringIO(), io.StringIO()
+    old = sys.argv
+    sys.argv = ["coverage_lint.py", *argv]
+    try:
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = coverage_lint.main()
+    finally:
+        sys.argv = old
+    return rc, out.getvalue(), err.getvalue()
+
+
+class FormatTextReportTests(unittest.TestCase):
+    def test_no_gaps(self):
+        text = coverage_lint._format_text_report([], "/s", "static-reachability")
+        self.assertIn("0 个未覆盖文件", text)
+
+    def test_lists_files_with_and_without_pct(self):
+        text = coverage_lint._format_text_report(
+            ["a.py", "b.py"], "/s", "coverage-data", {"a.py": 0.0})
+        self.assertIn("- a.py  (executed 0.0% of statements)", text)
+        self.assertIn("- b.py", text)
+        self.assertNotIn("- b.py  (", text)
+
+
+class MainTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.scripts = os.path.join(self.tmp.name, "scripts")
+        self.tests = os.path.join(self.tmp.name, "tests")
+        os.makedirs(self.scripts)
+        os.makedirs(self.tests)
+        self._write(os.path.join(self.scripts, "covered.py"), "def f():\n    return 1\n")
+        self._write(os.path.join(self.scripts, "uncovered.py"), "def g():\n    return 2\n")
+        self._write(os.path.join(self.tests, "test_covered.py"),
+                    "import covered\n\n\ndef test_f():\n    assert covered.f() == 1\n")
+
+    @staticmethod
+    def _write(path, text):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def test_text_report_lists_uncovered(self):
+        rc, out, _ = _run(["--scripts-dir", self.scripts, "--tests-dir", self.tests])
+        self.assertEqual(rc, 0)
+        self.assertIn("uncovered.py", out)
+        self.assertIn("static-reachability", out)
+
+    def test_strict_exits_one(self):
+        rc, _, _ = _run(["--scripts-dir", self.scripts, "--tests-dir", self.tests,
+                         "--strict"])
+        self.assertEqual(rc, 1)
+
+    def test_json_contract(self):
+        rc, out, _ = _run(["--scripts-dir", self.scripts, "--tests-dir", self.tests,
+                           "--json"])
+        self.assertEqual(rc, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["tool"], "coverage_lint")
+        self.assertEqual(payload["mode"], "static-reachability")
+        self.assertIn("uncovered.py", payload["uncovered"])
+
+    def test_missing_coverage_data_exits_two(self):
+        """coverage 包缺失或数据文件不存在都走 exit 2（两条 EnvironmentError）。
+        CI 的 unittest 腿不装 coverage，本机装了 → 断言两条文案都接受。"""
+        rc, _, err = _run(["--scripts-dir", self.scripts, "--tests-dir", self.tests,
+                           "--coverage-data", os.path.join(self.tmp.name, "no.coverage")])
+        self.assertEqual(rc, 2)
+        self.assertTrue("不存在" in err or "coverage 包" in err, err)
+
+
+# ── merged from tests/test_f245_tail2.py ──
+# F-245: coverage_lint / capture_rtt / duration_profile 的边界分支补测。
+# 
+# ## 覆盖对象
+# 
+# - `coverage_lint`：非目录 scripts/tests、语法错脚本、coverage 包缺失、
+#   analysis2 抛错/零语句文件、tests_dir 默认推断；
+# - `capture_rtt._rtt_cleanup`：正常终止与超时强杀；
+# - `duration_profile`：demo 文本路径与真实数据 warning 打印。
+
+class CoverageLintEdgeTests(unittest.TestCase):
+    def test_non_dir_scripts_yields_nothing(self):
+        self.assertEqual(list(coverage_lint._iter_script_files(
+            os.path.join(tempfile.gettempdir(), "no-such-dir"))), [])
+
+    def test_non_dir_tests_yields_no_modules(self):
+        self.assertEqual(coverage_lint._find_referenced_modules(
+            os.path.join(tempfile.gettempdir(), "no-such-tests")), set())
+
+    def test_syntax_error_script_has_empty_graph_node(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            path = os.path.join(tmp, "broken.py")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("def broken(:\n")
+            graph = coverage_lint._internal_import_graph(tmp)
+        self.assertEqual(graph["broken"], set())
+
+    def test_coverage_import_error_raises_environment_error(self):
+        saved = sys.modules.get("coverage")
+        sys.modules["coverage"] = None
+        try:
+            with self.assertRaises(EnvironmentError):
+                coverage_lint._uncovered_from_coverage_data(
+                    tempfile.gettempdir(), "x.coverage")
+        finally:
+            if saved is None:
+                sys.modules.pop("coverage", None)
+            else:
+                sys.modules["coverage"] = saved
+
+    def test_analysis_errors_and_zero_statement_files(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            for name, body in (("bad.py", "x = 1\n"),
+                               ("empty.py", "# only comment\n"),
+                               ("half.py", "y = 2\n")):
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as fh:
+                    fh.write(body)
+            data = os.path.join(tmp, "d.coverage")
+            with open(data, "w", encoding="utf-8") as fh:
+                fh.write("")
+
+            class _Cov:
+                def load(self):
+                    pass
+
+                def analysis2(self, full):
+                    if full.endswith("bad.py"):
+                        raise RuntimeError("not measured")
+                    if full.endswith("empty.py"):
+                        return (full, [], [], [], [])
+                    return (full, [1, 2], [], [2], [])
+
+            fake = types.ModuleType("coverage")
+            fake.Coverage = lambda data_file=None: _Cov()
+            saved = sys.modules.get("coverage")
+            sys.modules["coverage"] = fake
+            try:
+                uncovered, pct = coverage_lint._uncovered_from_coverage_data(tmp, data)
+            finally:
+                if saved is None:
+                    sys.modules.pop("coverage", None)
+                else:
+                    sys.modules["coverage"] = saved
+        self.assertIn("bad.py", uncovered)
+        self.assertNotIn("empty.py", uncovered)
+        self.assertEqual(pct["half.py"], 50.0)
+
+    def test_main_infers_tests_dir(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            scripts = os.path.join(tmp, "scripts")
+            os.makedirs(scripts)
+            with open(os.path.join(scripts, "a.py"), "w", encoding="utf-8") as fh:
+                fh.write("x = 1\n")
+            os.makedirs(os.path.join(tmp, "tests"))
+            out = io.StringIO()
+            old = sys.argv
+            sys.argv = ["coverage_lint.py", "--scripts-dir", scripts]
+            try:
+                with redirect_stdout(out):
+                    rc = coverage_lint.main()
+            finally:
+                sys.argv = old
+        self.assertEqual(rc, 0)
 
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ from openocd_runtime import (  # noqa: E402
     update_state_entry,
     workspace_root,
 )
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 
 GDB_ACTIONS = [
@@ -148,6 +149,7 @@ def _metrics(parsed: dict) -> dict:
 
 
 def main() -> None:
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     legacy_server = _legacy_mode()
     parser = build_parser(legacy_server)
     args = parser.parse_args()

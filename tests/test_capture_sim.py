@@ -10,6 +10,8 @@ r"""F-150 (总工单 v2 T6/C-1) sim 后端回归钉。
   3. 真机路径零回归: 既有 capture_semihosting 契约不变 (套件全量覆盖);
   4. examples/sim-demo 契约静态可 lint、四态齐备。
 """
+
+
 import io
 import json
 import os
@@ -20,6 +22,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
 from unittest import mock
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
@@ -204,6 +207,54 @@ class SimDemoFixtureTests(unittest.TestCase):
         ids = {e["id"] for e in exps}
         self.assertIn("FR-FUTURE-1", ids)   # xfail 欠条 (四态覆盖)
         self.assertTrue(any("record" in e for e in exps))  # F-148 record
+
+
+# ── merged from tests/test_f244_small_modules.py ──
+# F-244: physical_gate / capture_sim / serial_monitor / duration_profile 零散补测。
+# 
+# ## 覆盖对象
+# 
+# 四个小模块在 2026-11-02 实测均低于 90%：physical_gate 的探测超时/缺行/
+# fail_reads 违例、capture_sim 的 qemu 解析链与启动失败、serial_monitor 的
+# 坏编码回落与 CR 续行、duration_profile 的非数值耗时跳过。
+# 
+# ## 夹具
+# 
+# 子进程/时间用直接赋值替身（避免 test_stub_ratchet 的 B 式判据）；
+# 运行目录用临时工程。
+
+class CaptureSimTests(unittest.TestCase):
+    def test_config_exe_wins(self):
+        self.assertEqual(capture_sim.resolve_qemu({"exe": "q"}), ("q", "config:sim.exe"))
+
+    def test_machine_exe(self):
+        with mock.patch("wb_common.load_machine", return_value={"qemu_exe": "mq"}):
+            self.assertEqual(capture_sim.resolve_qemu(), ("mq", "machine:qemu_exe"))
+
+    def test_path_fallback(self):
+        with mock.patch("wb_common.load_machine", return_value={}), \
+                mock.patch.object(capture_sim, "which",
+                                  side_effect=lambda n: "/qemu" if n == capture_sim.DEFAULT_QEMU else None):
+            self.assertEqual(capture_sim.resolve_qemu(), ("/qemu", "path"))
+
+    def test_default_fallback(self):
+        with mock.patch("wb_common.load_machine", return_value={}), \
+                mock.patch.object(capture_sim, "which", return_value=None):
+            self.assertEqual(capture_sim.resolve_qemu(),
+                             (capture_sim.DEFAULT_QEMU, "default"))
+
+    def test_launch_failure_is_actionable(self):
+        old = capture_sim.subprocess
+        capture_sim.subprocess = SimpleNamespace(
+            Popen=lambda *a, **k: (_ for _ in ()).throw(OSError("WinError 2")),
+            PIPE=-1, STDOUT=-2, DEVNULL=-3)
+        capture_sim.hidden_subprocess_kwargs = lambda: {}
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                capture_sim.run_sim_session(1, "m", "k.elf", qemu_exe="q")
+        finally:
+            capture_sim.subprocess = old
+        self.assertIn("qemu 不可启动", str(ctx.exception))
 
 
 if __name__ == "__main__":

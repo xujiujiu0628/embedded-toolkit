@@ -30,6 +30,7 @@ from openocd_runtime import (
     state_lookup as build_state_lookup,   # F-156 (P2-1): 内联第四份收编
     workspace_root,
 )
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 
 def parse_hex_addr(text: str) -> int:
@@ -219,6 +220,7 @@ ALL_ACTIONS = ["halt", "resume", "step", "reg", "read-mem", "write-mem", "bp", "
 
 
 def main():
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     parser = argparse.ArgumentParser(description="OpenOCD Telnet 调试命令")
     parser.add_argument("action", choices=ALL_ACTIONS)
     # F-133/f: --exe 缺省 None 走 resolve_param 链 (cli > config.exe >

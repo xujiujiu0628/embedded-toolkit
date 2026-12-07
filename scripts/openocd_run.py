@@ -43,6 +43,7 @@ from openocd_runtime import (  # noqa: E402
     workspace_root,
 )
 import hw_lease  # noqa: E402  (F-145: flash/erase 动作粒度设备锁)
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 
 ERROR_PATTERNS = [
@@ -441,6 +442,7 @@ def destructive_refusal(args) -> dict | None:
 
 
 def main() -> None:
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     parser = argparse.ArgumentParser(description="OpenOCD 探针探测/固件烧录/擦除/复位")
     parser.add_argument("action", choices=ALL_ACTIONS)
     parser.add_argument("--exe", default=None, help="openocd 路径")

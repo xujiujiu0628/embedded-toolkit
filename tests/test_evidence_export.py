@@ -5,6 +5,8 @@ r"""F-151 (总工单 v2 T7/N-4) evidence_export 回归钉。
 安全 (输入非法只 exit 码报错, 不抛 traceback); 摘要零本机绝对路径、零
 machine.json 内容 (统一 redact)。
 """
+
+
 import io
 import json
 import os
@@ -20,7 +22,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 import evidence_export  # noqa: E402
 
 _WIN_PATH = r"D:\local\toolkit\examples\sim-demo"
+
+
 _WIN_OTHER = r"D:\local\other"
+
+
 _POSIX_PATH = "/home/runner/work/embedded-toolkit/x.elf"
 
 
@@ -199,6 +205,30 @@ class CliTests(unittest.TestCase):
             ["--verify-file", os.path.join(self.ws, "nope.json"),
              "--out", os.path.join(self.ws, "s.md")])
         self.assertEqual(code, 2)
+
+
+# ── merged from tests/test_f245_tail.py ──
+# F-245: 尾部模块（wb_runtime / failure_context / evidence_export / audit）补测。
+# 
+# ## 覆盖对象
+# 
+# - `wb_runtime`：`save_local_config` 的损坏拒绝与新建、`normalize_path_with_base`；
+# - `failure_context`：timing_fail / physical_gate_failed / XPASS / missing 四种
+#   agent_hint；
+# - `evidence_export`：`render_release_summary` 的非列表字段坏型注记；
+# - `phase_minus_one`：`check_kb_coverage` 的 PARTIAL 分支、`load_issues` 缺失；
+# - `release_audit`：`main` 的 --tag/--all 文本与 JSON 出口。
+
+class EvidenceExportTests(unittest.TestCase):
+    def test_bad_type_fields_noted(self):
+        md = evidence_export.render_release_summary({
+            "tag": "v1", "xfail_waived": "oops",
+            "fidelity_boundaries": "oops", "limitations": 5,
+            "results": "oops",
+        })
+        self.assertIn("xfail_waived", md)
+        self.assertIn("fidelity_boundaries", md)
+        self.assertIn("limitations", md)
 
 
 if __name__ == "__main__":
