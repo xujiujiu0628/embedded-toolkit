@@ -30,19 +30,6 @@ import hardfault  # noqa: E402
 
 
 # ── merged from tests/test_f241_hardfault.py ──
-# F-241: hardfault 的 main / --no-probe / 人读报告补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/hardfault.py` 此前 61% 覆盖（2026-11-02 实测）：`main()` 整段
-# （live 探针解析、--raw、--fault-text、JSON/人读输出）、`_diagnose_from_text`
-# （--no-probe 仅解析通道）与 `_print_readable` 未执行。
-# 
-# ## 夹具
-# 
-# `run_openocd_diag` / `parse_map_symbols` / `_default_map_path` /
-# `_map_degradation_note` / `resolve_address` 模块引用替换；寄存器原文按
-# OpenOCD 真实格式合成，不接探针。
 
 RAW = """pc (/32): 0x0800012a
 lr (/32): 0x08000200

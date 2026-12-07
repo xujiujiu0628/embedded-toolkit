@@ -30,19 +30,6 @@ import serial_monitor  # noqa: E402
 
 
 # ── merged from tests/test_f238_serial_monitor.py ──
-# F-238: serial_monitor 行处理与主循环补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/serial_monitor.py` 此前 28% 覆盖（2026-11-02 实测）：`emit_line`
-# 的过滤/异常/JSON 分支与 `main()` 整段（读循环、行切分、退出冲刷、错误出口）
-# 从未执行。
-# 
-# ## 夹具
-# 
-# 假串口按块吐预置字节；`connect_serial` / `resolve_serial_config` /
-# `update_state_entry` 模块引用替换。`sys.stderr` 用带 `.buffer` 的替身承接
-# （main 末尾直接写 `sys.stderr.buffer`）。
 
 class _CaptureErr(io.StringIO):
     def __init__(self):

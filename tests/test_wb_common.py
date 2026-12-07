@@ -55,5 +55,26 @@ class TestVersionOk(unittest.TestCase):
         self.assertTrue(wb_common.version_ok("1.0", "0.9"))
 
 
+
+class Sha256OrNoneTests(unittest.TestCase):
+    """M-5.1: sha256_file_or_none 对缺失/不可读返回 None, 对正常文件返回摘要。"""
+
+    def test_missing_or_empty_returns_none(self):
+        self.assertIsNone(wb_common.sha256_file_or_none("/no/such/file"))
+        self.assertIsNone(wb_common.sha256_file_or_none(None))
+
+    def test_existing_returns_hexdigest(self):
+        import hashlib
+        fd, p = tempfile.mkstemp()
+        os.close(fd)
+        try:
+            with open(p, "wb") as f:
+                f.write(b"abc")
+            self.assertEqual(wb_common.sha256_file_or_none(p),
+                             hashlib.sha256(b"abc").hexdigest())
+        finally:
+            os.remove(p)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -26,19 +26,6 @@ import openocd_gdb_common as gc  # noqa: E402
 
 
 # ── merged from tests/test_f237_gdb_common.py ──
-# F-237: openocd_gdb_common 的纯解析与进程封装补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/openocd_gdb_common.py` 此前 13% 覆盖（2026-11-02 实测）：GDB 命令
-# 构造、输出解析、子进程封装三层几乎全未执行。本文件只测**不接真探针**的
-# 部分——假 GDB 脚本由临时目录生成，真实 OpenOCD/GDB 不在场也能跑。
-# 
-# ## 纪律
-# 
-# 断言的是"解析结果该是什么"，不是"跑过就算"：每个样例都钉住字段值，
-# 解析器改坏即红。发现真实缺陷时先写红测试再修（`_parse_threads` 的
-# 未选中线程丢行即本批抓出）。
 
 def _write_fake_gdb(tmpdir: str, body: list[str], returncode: int = 0) -> str:
     """生成一个假 GDB：忽略全部参数，按 body 输出后以 returncode 退出。"""

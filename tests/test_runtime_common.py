@@ -33,20 +33,6 @@ import runtime_common  # noqa: E402
 
 
 # ── merged from tests/test_f244_runtime_common.py ──
-# F-244: runtime_common 的 state 锁判据 / 原子写 / openocd 目标解析补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/runtime_common.py` 此前 87% 覆盖（2026-11-02 实测）：
-# `load_json_strict` 非对象、`_state_lock_is_stale` 的五种判据、
-# `state_write_lock` 的正常/超时降级、`get_state_entry`、
-# `hidden_subprocess_kwargs` 非 Windows 分支、`resolve_openocd_target` 的
-# wch/arm 缺键与成功路径未执行。
-# 
-# ## 夹具
-# 
-# `os` / `time` 用直接赋值替身（避免 test_stub_ratchet 的 B 式判据），
-# 用完还原；锁文件用临时目录。
 
 class JsonStrictTests(unittest.TestCase):
     def test_non_object_raises_corrupt(self):

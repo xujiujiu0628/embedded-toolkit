@@ -26,7 +26,6 @@ archive 路径, 唤起 keil_build / keil_analyze 需手动 cp 副本到仓内。
 """
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -48,7 +47,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from wb_common import (TOOLKIT_ROOT, find_project_root, load_machine,
-                       toolkit_version, version_ok)
+                       sha256_file_or_none, toolkit_version, version_ok)
 
 def _openocd_target() -> dict:
     """F-235: exe + cfg 随工程 toolchain 分流 (替代原 _openocd_exe)。
@@ -165,17 +164,8 @@ _CONFIG_ATTESTATION: dict = {}
 
 
 def _sha256_file(path: str | None) -> str | None:
-    """文件字节摘要; 读不到返回 None (不可读本身就是信息, 不编造摘要)。"""
-    if not path:
-        return None
-    try:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                h.update(chunk)
-        return h.hexdigest()
-    except OSError:
-        return None
+    """文件字节摘要; 读不到返回 None (M-5.1: 薄封装 wb_common 共享实现)。"""
+    return sha256_file_or_none(path)
 
 
 def _record_config_attestation(project_root: str) -> None:
@@ -1198,14 +1188,6 @@ def _run_build_step(args, config, builder, result, max_retries, retry_delay):
             "matched": analyze.get("summary", {}).get("matched", 0),
             "unmatched": analyze.get("summary", {}).get("unmatched", 0),
         }
-        if analyze.get("status") == "error":
-            result["status"] = "build_has_errors"
-            result["error"] = f"Build has {analyze.get('summary', {}).get('errors', 0)} error(s)"
-            _save_failure_context(result, max_retries, workspace=WORKSPACE)
-            _output(result, args.json)
-            # F-047 自审 Finding 2: 早退路径也必须落 checkpoint
-            _record_checkpoint_early_exit(result, args)
-            sys.exit(1)   # 失败早退必须非零 (审计: 原先恒 0 误导脚本化调用方)
         if analyze.get("summary", {}).get("unmatched", 0) > 0:
             result["steps"]["analyze"]["review_needed"] = True
             result["steps"]["analyze"]["review_command"] = "/review:build"

@@ -28,17 +28,6 @@ import serial_log  # noqa: E402
 
 
 # ── merged from tests/test_f241_serial_log.py ──
-# F-241: serial_log 的默认输出路径 / --console / --max-size / summary 补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/serial_log.py` 此前 78% 覆盖（2026-11-02 实测）：默认输出路径生成、
-# `--console` 镜像、`--max-size` 截断、summary JSON 与连接失败出口未执行
-# （既有 `test_serial_log_record.py` 只覆盖三种格式的落盘主路径）。
-# 
-# ## 夹具
-# 
-# 假串口按行吐预置数据；`resolve_serial_config` / `connect_serial` 模块引用替换。
 
 class _FakeSerial:
     def __init__(self, lines):
