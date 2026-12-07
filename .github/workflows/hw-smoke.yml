@@ -14,6 +14,12 @@ name: HW Smoke
 on:
   workflow_dispatch:
 
+# F-271: Linux 真机 runner 接入说明 (未配置, 不改本 workflow 行为)。
+# 现有 runner 固定 [self-hosted, windows]; 接 Linux 真机时把 hw-smoke job 的
+# runs-on 改为 [self-hosted, linux, hw], 仓库变量 HW_RUNNER_READY /
+# HW_VERIFY_PROJECT 门控语义不变。udev/OpenOCD/RTT 前置步骤见
+# docs/linux-hardware.md §5。
+
 jobs:
   hw-smoke:
     if: vars.HW_RUNNER_READY == 'true'

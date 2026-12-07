@@ -44,6 +44,14 @@ etk-gen-periph = "gen_periph:main"
 etk-rm-lookup = "rm_lookup:main"
 etk-hardfault = "hardfault:main"
 
+# F-267: 可选依赖收口。requirements-mcp.txt 仍是 MCP 接入的权威清单,
+# 本表与它**逐条同步** (tests/test_pyproject_manifest.py 双向钉住):
+# `pip install -e ".[mcp]"` 与 `pip install -r requirements-mcp.txt` 等价。
+# dev 收口本地门禁工具 (ruff / coverage), 不装也能跑源码树。
+[project.optional-dependencies]
+mcp = ["mcp>=1.0,<2"]
+dev = ["coverage>=7.0", "ruff>=0.6"]
+
 [tool.setuptools]
 package-dir = { "" = "scripts" }
 py-modules = [

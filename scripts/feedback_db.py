@@ -7,12 +7,13 @@
     python feedback_db.py --similar <error_code>   # 搜索相似事件
     python feedback_db.py --calibrate               # 导出校准数据
 
-Note: feedback_db.json and calibration.json use load-modify-save cycles without
-file locking. This is safe for single-session CLI usage (serialized via subprocess
-calls). If concurrent writers are added, use a write-to-temp + os.replace() pattern.
+Note (F-270): feedback_db.json / calibration.json 的读改写现在持跨进程锁
+（wb_common.file_lock, POSIX flock / Windows msvcrt），写入走
+atomic_write_json（tmp + fsync + os.replace）。并发写入不再互相覆盖。
 """
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -27,7 +28,8 @@ _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from wb_common import atomic_write_json, find_project_root, force_utf8_streams  # F-157: 原子写/咒语收编
+from wb_common import (atomic_write_json, file_lock,  # F-270: 跨进程锁
+                       find_project_root, force_utf8_streams)  # F-157 收编
 from runtime_common import now_iso  # F-157: UTC+8 本地版收编共享层
 
 
@@ -174,90 +176,100 @@ def log_event(event_data: dict | FeedbackEvent) -> str:
     else:
         ts = event_dict["timestamp"]
 
-    if not event_dict.get("id"):
-        # F-105: 秒级粒度 ID 同秒两次落账互相覆盖 (后写覆盖前写文件,
-        # 主索引却记两条 → 索引悬空引用)。自动生成的 ID 检测冲突,
-        # 依次追加 -2/-3 序号; 显式传入的 ID 尊重调用方 (不自动改名)。
-        eid = make_event_id(pipeline, ts)
-        seq = 2
-        while os.path.exists(os.path.join(events_dir, f"{eid}.json")):
-            eid = f"{make_event_id(pipeline, ts)}-{seq}"
-            seq += 1
-        event_dict["id"] = eid
+    # F-270: 读改写全程持跨进程锁 —— 事件 ID 查重、事件文件落盘、主索引
+    # 读改写三步必须在同一临界区。此前只有 atomic_write_json 防撕裂:
+    # 两个进程同时 log_event 会各自读同一份旧索引, 后写覆盖先写 (丢更新);
+    # 同秒 ID 查重两侧都判"未占用" → 事件文件互相覆盖, 索引指向幸存的那条。
+    with file_lock(os.path.join(fb_dir, "feedback_db.json")):
+        if not event_dict.get("id"):
+            # F-105: 秒级粒度 ID 同秒两次落账互相覆盖 (后写覆盖前写文件,
+            # 主索引却记两条 → 索引悬空引用)。自动生成的 ID 检测冲突,
+            # 依次追加 -2/-3 序号; 显式传入的 ID 尊重调用方 (不自动改名)。
+            eid = make_event_id(pipeline, ts)
+            seq = 2
+            while os.path.exists(os.path.join(events_dir, f"{eid}.json")):
+                eid = f"{make_event_id(pipeline, ts)}-{seq}"
+                seq += 1
+            event_dict["id"] = eid
 
-    eid = event_dict["id"]
+        eid = event_dict["id"]
 
-    # 写入事件详情
-    event_path = os.path.join(events_dir, f"{eid}.json")
-    with open(event_path, 'w', encoding='utf-8', newline='\n') as f:
-        json.dump(event_dict, f, ensure_ascii=False, indent=2)
+        # 写入事件详情 (原子替换: 半截事件文件同样会毒化 --similar 扫描)
+        atomic_write_json(os.path.join(events_dir, f"{eid}.json"), event_dict)
 
-    # 更新主索引
-    db = load_feedback_db()
-    db["total_events"] += 1
-    if pipeline in db["by_pipeline"]:
-        db["by_pipeline"][pipeline] += 1
-    db["events"].append({
-        "id": eid,
-        "pipeline": pipeline,
-        "timestamp": event_dict["timestamp"],
-        "outcome": event_dict.get("outcome", ""),
-        "error_code": event_dict.get("error_code"),
-        "fault_type": event_dict.get("fault_type"),
-        "module": event_dict.get("module"),
-    })
-    save_feedback_db(db)
+        # 更新主索引
+        db = load_feedback_db()
+        db["total_events"] += 1
+        if pipeline in db["by_pipeline"]:
+            db["by_pipeline"][pipeline] += 1
+        db["events"].append({
+            "id": eid,
+            "pipeline": pipeline,
+            "timestamp": event_dict["timestamp"],
+            "outcome": event_dict.get("outcome", ""),
+            "error_code": event_dict.get("error_code"),
+            "fault_type": event_dict.get("fault_type"),
+            "module": event_dict.get("module"),
+        })
+        save_feedback_db(db)
 
-    # 更新校准
+    # 更新校准 (独立哨兵; 锁序恒为 feedback_db -> calibration, 不成环)
     update_calibration(event_dict)
 
     return eid
 
-
 def update_calibration(event_dict: dict) -> None:
     """根据事件结果更新 calibration.json"""
-    cal = load_calibration()
-    pipeline = event_dict.get("pipeline", "build_fix")
-    outcome = event_dict.get("outcome", "")
+    # F-270: 读改写持锁 —— 两个进程同时 update_calibration 时, 后写的
+    # 整份 cal 会覆盖先写的计数 (丢更新)。无工程根 (库调用方/纯逻辑单测)
+    # 时不抢先 exit: 真正的落盘路径 (load/save) 会经 _feedback_dir() 给出
+    # 同样的可行动报错; 这里只负责"有目录就加锁"。
+    fb_dir = _project_feedback_dir()
+    lock = (file_lock(os.path.join(fb_dir, "calibration.json"))
+            if fb_dir else contextlib.nullcontext())
+    with lock:
+        cal = load_calibration()
+        pipeline = event_dict.get("pipeline", "build_fix")
+        outcome = event_dict.get("outcome", "")
 
-    if pipeline not in cal:
-        cal[pipeline] = {}
+        if pipeline not in cal:
+            cal[pipeline] = {}
 
-    # 确定校准 key
-    key = None
-    if pipeline == "build_fix" and event_dict.get("error_code"):
-        key = event_dict["error_code"]
-    elif pipeline == "hardfault" and event_dict.get("fault_type"):
-        key = event_dict["fault_type"]
-    elif pipeline == "code_gen" and event_dict.get("module"):
-        key = event_dict["module"]
+        # 确定校准 key
+        key = None
+        if pipeline == "build_fix" and event_dict.get("error_code"):
+            key = event_dict["error_code"]
+        elif pipeline == "hardfault" and event_dict.get("fault_type"):
+            key = event_dict["fault_type"]
+        elif pipeline == "code_gen" and event_dict.get("module"):
+            key = event_dict["module"]
 
-    if key is None:
-        return
+        if key is None:
+            return
 
-    if key not in cal[pipeline]:
-        cal[pipeline][key] = {
-            "attempts": 0, "fixed": 0, "still_broken": 0, "false_positive": 0,
-            "avg_rounds": 0.0, "last_seen": event_dict.get("timestamp", "")
-        }
+        if key not in cal[pipeline]:
+            cal[pipeline][key] = {
+                "attempts": 0, "fixed": 0, "still_broken": 0, "false_positive": 0,
+                "avg_rounds": 0.0, "last_seen": event_dict.get("timestamp", "")
+            }
 
-    entry = cal[pipeline][key]
-    entry["attempts"] += 1
-    if outcome == "fixed":
-        entry["fixed"] += 1
-    elif outcome == "still_broken":
-        entry["still_broken"] += 1
-    elif outcome == "false_positive":
-        entry["false_positive"] += 1
+        entry = cal[pipeline][key]
+        entry["attempts"] += 1
+        if outcome == "fixed":
+            entry["fixed"] += 1
+        elif outcome == "still_broken":
+            entry["still_broken"] += 1
+        elif outcome == "false_positive":
+            entry["false_positive"] += 1
 
-    # 更新平均轮数
-    rounds = event_dict.get("rounds", 1)
-    entry["avg_rounds"] = round(
-        (entry["avg_rounds"] * (entry["attempts"] - 1) + rounds) / entry["attempts"], 2
-    )
-    entry["last_seen"] = event_dict.get("timestamp", "")
+        # 更新平均轮数
+        rounds = event_dict.get("rounds", 1)
+        entry["avg_rounds"] = round(
+            (entry["avg_rounds"] * (entry["attempts"] - 1) + rounds) / entry["attempts"], 2
+        )
+        entry["last_seen"] = event_dict.get("timestamp", "")
 
-    save_calibration(cal)
+        save_calibration(cal)
 
 
 def get_pipeline_stats(pipeline: str) -> dict:

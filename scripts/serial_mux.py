@@ -42,6 +42,7 @@ from serial_runtime import (
     release_control_lines,  # 2026-11-18: 开端口即释放 DTR/RTS (与 ESP/UART 采集链同口径)
     state_write_lock,  # F-127 (工单 P1-3): state 读改写锁
 )
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 DEFAULT_MUX_PORT = 20001
 DEFAULT_VSERIAL_LINK = "/tmp/serial_mux_vserial"
@@ -514,6 +515,7 @@ def status_mux(workspace: str | None = None):
 
 
 def main():
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     if len(sys.argv) > 1 and sys.argv[1] == "serve":
         serve_parser = argparse.ArgumentParser(description="Serial mux 后台服务")
         serve_parser.add_argument("--port", required=True)
@@ -532,7 +534,11 @@ def main():
         }
         sys.exit(run_mux_server(config, args.tcp_port))
 
-    parser = argparse.ArgumentParser(description="Serial 多路复用管理")
+    parser = argparse.ArgumentParser(
+        description="Serial 多路复用管理",
+        epilog=("平台限制 (F-032): PTY 虚拟串口层依赖 socat, 仅 Linux/macOS 可用; "
+                "Windows 上 start 返回 socat_missing。verify 全链可直连物理串口, 不经 mux 层。"),
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", help="子命令")
 
     p_start = sub.add_parser("start", help="启动多路复用")

@@ -475,33 +475,19 @@ CI 与只读工具（`rm_lookup` / `fsd_coverage` / `expectations_lint` 等纯�
 
 - **Linux 真机烧录/采集未验证**（F-031，部分闭合）——Linux 上测试套、离线工具
   与 sim-demo 无板闭环全量可跑（CI 每 push 实证），真机烧录仅 Windows 验证过；
-  欲补 Linux 真机验证欢迎开 issue。
+  udev 规则、OpenOCD/RTT 与 ESP32 串口的操作模板见
+  [`docs/linux-hardware.md`](docs/linux-hardware.md)（模板，非验收记录）。
 - **serial_mux 仅 Linux/macOS**（F-032，socat 依赖）——直连物理串口即可满足
   verify 全链，RTT/semihosting/UART 采集后端均不经 mux 层。
 - **v0.5 发布记录 R7 永久 FAILED**（F-169，登记语义）——历史 autocrlf 切换致
   工作树/入库字节永久错位（构造性证据坐实，非篡改）；`release_audit --tag v0.5`
   预期 FAILED，勿当新伤，其余发布记录不受影响。
-- **共享向量 TIM 的 ISR 向量名非 CMSIS 实名**（GAP-F-20，暂缓）——
-  TIM9/12/13/14 等共享向量外设按生成物定义的 `TIM9_IRQHandler` 不会接进向量表
-  （编译链接全绿、ISR 永不执行）；危害面以"非 C8 目标 + 手工取用生成物"为界
-  （TIM8~14 均 `available_on_c8=False`）。唤起条件=样例工厂二期/非 C8 立项。
 - **引脚映射数据仅 LQFP48/xB 切片**（GAP-F-21）——`data/pin-mapping-f103.json`
   当前锁 LQFP48 单封装，64/100/144 脚多封装维度与 arch-facts 格式统一暂缓；
   TIM5/ADC3/TIM8/SDIO/FSMC/DMA2 引脚映射在官方 LQFP48 表零行，宁缺毋滥不硬造
   （F-193 查证）；架构常量（IWDG 魔数/PLLMUL 编码等）改由
   `data/stm32f103-arch-facts.json` 带出处入册（F-179），消费方以 RCC 位名与该
   档为准。
-- **锁面收口（已闭合 2026-10-23，F-232）**——同族三处一次性收口：`file_lock`
-  加 `timeout`（默认 30s，到期抛 `TimeoutError` 并点名哨兵，**不**降级
-  无锁）；`releases/<tag>.json` 的两个写入方共用 `release_record_lock_path()`
-  派生的同一把哨兵；CAS 归还收编为 `_restore_claimed_lock`，硬链不可用时
-  落 stderr 告警 + rename 退路。改法、测试与三发变异枪见 CHANGELOG F-232。
-- **`rm_lookup.py --pins ""` 用法错误（已闭合 2026-10-23，F-233）**——
-  裁决口径: 空串/纯空白 = 非法参数 → rc 2（对齐 `release_audit` 的"用法/
-  环境错误 → 2"）；未给 `--pins` 与"查无此项 rc 0"两条既定契约不变。
-  改法与变异枪见 CHANGELOG F-233。
-- **feedback_db 为单会话假设**（WB-05 N-1）——多进程读改写无锁，跨进程并发写
-  可能互相覆盖台账。
 - **UART 串口补丁的发布门禁脆弱性**——有意搁置（成本/收益不立项，裁决记录见
   CHANGELOG）。
 - **贡献者两坑**：PEP 701 f-string 写法在 py3.10 CI 腿上整腿炸（3.12 才放宽；

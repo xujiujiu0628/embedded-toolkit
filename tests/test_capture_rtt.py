@@ -10,17 +10,18 @@ r"""capture_rtt 单元测试 (F-056) — RTT 时序的真单测（拆分前的�
   time.sleep        → no-op (重试间隔/稳定期跳过, 时钟仍走真 time.time)
 """
 
+
 import socket
 import os
 import sys
 import unittest
 from unittest import mock
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import capture_rtt  # noqa: E402
-
 
 class _FakeTelnet:
     """假 telnet 会话: 记录发送的命令, 响应可编程"""
@@ -241,6 +242,125 @@ class ReadUntilPromptTests(unittest.TestCase):
     def test_timeout_returns_buffer(self):
         s = self._sock([b"partial", socket.timeout()])
         self.assertEqual(capture_rtt._rtt_read_until_prompt(s), "partial")
+
+
+# ── merged from tests/test_f246_capture_rtt.py ──
+# F-246: capture_rtt 的 cfg 失败 / 启动失败 / TCP 超时 / 收尾异常补测。
+# 
+# ## 覆盖对象
+# 
+# `capture_rtt` 90% 的尾部：`resolve_openocd_cfg` 非法、openocd 启动即退出、
+# ready 超时、RTT TCP 连接超时、finally 里 telnet shutdown 抛 OSError。
+
+class _Proc:
+    def __init__(self, stderr_lines=(), poll_rc=None):
+        self.stderr = iter(stderr_lines)
+        self.poll_rc = poll_rc
+        self.terminated = False
+        self.killed = False
+
+    def poll(self):
+        return self.poll_rc
+
+    def terminate(self):
+        self.terminated = True
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        self.killed = True
+
+
+class CaptureRttFailureTests(unittest.TestCase):
+    def _patch_common(self):
+        return [
+            mock.patch.object(capture_rtt, "resolve_openocd_cfg",
+                              return_value={"interface": "i.cfg", "target": "t.cfg"}),
+            mock.patch.object(capture_rtt, "load_machine",
+                              return_value={"openocd_exe": "openocd"}),
+        ]
+
+    def test_invalid_cfg_returns_error(self):
+        with mock.patch.object(capture_rtt, "resolve_openocd_cfg",
+                               side_effect=capture_rtt.OpenocdCfgError("bad cfg")):
+            result = capture_rtt.step_capture_rtt(1, {})
+        self.assertEqual(result["status"], "error")
+        self.assertIn("bad cfg", result["error"])
+
+    def test_openocd_exits_during_startup(self):
+        proc = _Proc(poll_rc=1)
+        old_sub, old_sys, old_time = (capture_rtt.subprocess, capture_rtt.sys,
+                                      capture_rtt.time)
+        capture_rtt.subprocess = SimpleNamespace(
+            Popen=lambda *a, **k: proc, DEVNULL=-1, PIPE=-2,
+            CREATE_NEW_PROCESS_GROUP=1)
+        capture_rtt.sys = SimpleNamespace(platform="linux")
+        capture_rtt.time = SimpleNamespace(sleep=lambda _s: None,
+                                           time=old_time.time)
+        try:
+            with mock.patch.object(capture_rtt, "resolve_openocd_cfg",
+                                   return_value={"interface": "i", "target": "t"}), \
+                    mock.patch.object(capture_rtt, "load_machine",
+                                      return_value={"openocd_exe": "openocd"}):
+                result = capture_rtt.step_capture_rtt(1, {"connect_timeout_s": 0.01})
+        finally:
+            capture_rtt.subprocess, capture_rtt.sys, capture_rtt.time = old_sub, old_sys, old_time
+        self.assertEqual(result["status"], "error")
+        self.assertIn("startup", result["error"])
+
+
+# ── merged from tests/test_f245_tail2.py ──
+# F-245: coverage_lint / capture_rtt / duration_profile 的边界分支补测。
+# 
+# ## 覆盖对象
+# 
+# - `coverage_lint`：非目录 scripts/tests、语法错脚本、coverage 包缺失、
+#   analysis2 抛错/零语句文件、tests_dir 默认推断；
+# - `capture_rtt._rtt_cleanup`：正常终止与超时强杀；
+# - `duration_profile`：demo 文本路径与真实数据 warning 打印。
+
+class RttCleanupTests(unittest.TestCase):
+    def test_running_process_terminated(self):
+        calls = []
+
+        class _Proc:
+            def poll(self):
+                return None
+
+            def terminate(self):
+                calls.append("terminate")
+
+            def wait(self, timeout=None):
+                calls.append("wait")
+
+            def kill(self):
+                calls.append("kill")
+
+        capture_rtt._rtt_cleanup(_Proc())
+        self.assertEqual(calls, ["terminate", "wait"])
+
+    def test_wait_timeout_kills(self):
+        calls = []
+
+        class _Proc:
+            def poll(self):
+                return None
+
+            def terminate(self):
+                calls.append("terminate")
+
+            def wait(self, timeout=None):
+                raise TimeoutError()
+
+            def kill(self):
+                calls.append("kill")
+
+        capture_rtt._rtt_cleanup(_Proc())
+        self.assertEqual(calls, ["terminate", "kill"])
+
+    def test_none_is_noop(self):
+        capture_rtt._rtt_cleanup(None)
 
 
 if __name__ == "__main__":

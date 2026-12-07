@@ -347,7 +347,9 @@ class D1D2DispositionTests(unittest.TestCase):
     def test_d1_valid_outcomes_still_has_no_calibration_weight(self):
         """pass/fail 仍不进校准计数(灌水路径仍不存在)。"""
         src = _src("feedback_db.py")
-        seg = src.split("def update_calibration", 1)[1][:1200]
+        # F-270: 由固定 1200 字符窗改为"到下一个顶层 def 为止"——加锁缩进
+        # 后窗口不够会误报; 整函数切片对"出现 pass/fail"的判定更严。
+        seg = src.split("def update_calibration", 1)[1].split("def ", 1)[0]
         self.assertIn('if outcome == "fixed"', seg)
         for poison in ('"pass"', "'pass'", '"fail"', "'fail'"):
             self.assertNotIn(

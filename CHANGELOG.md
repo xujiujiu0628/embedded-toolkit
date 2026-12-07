@@ -126,6 +126,136 @@
 > 11-18 真机 A/B 验证，见该条；
 > Renode 时钟拉伸不可测；F-253 的 RTT 环指针自动修复未做。
 
+- **F-266 (docs+test, 卫生): 已知限制状态对齐 + 路径脱敏机检加通用兜底与注入缝**（本条即记账 commit）:
+  **漂移**: README「已知限制」仍挂着三条已闭合项——F-232（锁面收口）、
+  F-233（`rm_lookup --pins ""`）、GAP-F-20（共享向量命名，F-225 已收口）。
+  该区自称"已闭合项不留本区"，实况自相矛盾，会把已修的问题读成现存限制。
+  **处置**: 三条整段移除（处置史在各条目，信息零丢失）；`OPENSOURCE_READY.md`
+  顶部把"2026-09-01 历史快照"写进标题行，并按 `gh api repos/xujiujiu0628/
+  embedded-toolkit` 实测补记 2026-12-07 复查：`has_discussions=false`、
+  `security_and_analysis` 无 private vulnerability reporting 条目——两项是
+  GitHub 网页端设置，代码 PR 无法代劳。
+  **机检加固**: `tests/test_source_hygiene_paths.py` 原模式只钉旧工作区根
+  字面量与纯数字用户名，换台机器/换块盘即漏网。新增两条**形态兜底**：① 任意
+  盘符 + `Users` / `Documents and Settings` 目录（要求前后都是单分隔符——
+  源码里转义后的双分隔符叙述不误红）；② POSIX `/home/<name>/` 与
+  `/Users/<name>/`，`runner`（GitHub Actions 固定用户名）显式放行。私有仓库名
+  没有可推导形态，硬编码真值等于把敏感词公开，故只提供注入缝
+  `ETK_EXTRA_PRIVATE_PATTERNS`（分号分隔正则串）：未设=空表、默认行为不变，
+  非法正则立刻抛 `ValueError` 并点名变量，不静默忽略。
+  **复审修复（2026-12-07）**: 删 WB-05 条目时误把同段两条**仍开放**的
+  限制一并删掉（UART 补丁发布门禁脆弱性、贡献者两坑）；已原样恢复。
+  接线钉改为子进程重导入后检查 `FORBIDDEN`（原实现只比长度，自证）；
+  注释里写明 `.py` 中「被转义的双分隔符字面量」是继承自模式 1 的已知盲区。
+  **顺带**: F-1 条目的 personal-dir 叙述字面量改为 `<sep>` 占位（原文以 git
+  历史为锚，F-261 同口径）；否则新兜底会命中账目段自己的描述。
+  **测试**: `python -m unittest tests.test_source_hygiene_paths
+  tests.test_failure_hints` → 16/16 OK。
+
+- **F-267 (ci+pack, 打包): 可选依赖收口 + 安装形态跨平台冒烟 job**（本条即记账 commit）:
+  **缺口**: `pyproject.toml` 只有硬依赖 `pyserial`; MCP SDK 一直只在
+  `requirements-mcp.txt` 里, `pip install -e ".[mcp]"` 不可用。Console 入口与
+  py-modules 清单虽有静态钉 (F-236), 但"装完之后真的能跑"没有任何机检——
+  源码树 `python scripts/xxx.py` 全绿掩盖了安装形态的漏件。
+  **处置**: ① `[project.optional-dependencies]` 新增 `mcp`（与
+  `requirements-mcp.txt` 逐条同步, 新钉双向比对）与 `dev`（ruff/coverage）;
+  ② `ci.yml` 新增 `package-smoke` job（ubuntu + windows, py3.12）：
+  `pip install -e ".[mcp]"` → 8 个 `etk-* --help` 逐条跑 → `import mcp_server`
+  并断言 `main` 可调用; ③ 清掉 `coverage-gate` 两条多余的
+  `--omit="*/legacy/*"`（`scripts/legacy/` 已无受跟踪 .py, 参数是死配置）。
+  **本地实证（2026-12-07）**: 临时 venv `pip install -e ".[mcp]"` rc=0；
+  8 个入口 `--help` 全 rc=0；`import mcp_server` → `callable(main)=True`。
+  **测试**: `python -m unittest tests.test_pyproject_manifest` → 5/5 OK
+  （新增 `OptionalDependencyManifestTests` 两条）。
+
+- **F-268 (fix+test, CLI): 22 个入口统一在 argparse 之前切 UTF-8 —— Windows 控制台 help 乱码/UnicodeEncodeError 收口**（本条即记账 commit）:
+  **现象（实测）**: PowerShell 里 `python scripts/serial_mux.py --help`，中文
+  描述整段乱码；同类入口在 cp936 控制台打印中文 help 会 UnicodeEncodeError
+  rc=1。此前 verify/release/gcc_build 各自写了一份 `sys.stdout.reconfigure`
+  咒语，其余 22 个 `main()` 没有——逐脚本各写一份必然漂移。
+  **处置**: 所有含模块级 `main()` 的脚本统一在 `argparse` 之前调用
+  `wb_common.force_utf8_streams()`（F-157 收编版，本次补 `errors="replace"`：
+  终端编不出的字符降级为替代符，不让一个字符把整段诊断输出变成 traceback）。
+  新增静态钉 `tests/test_cli_utf8.py`：AST 扫每个 `main()`，既查"有没有调"，
+  也查"调用行号早于 parse_args"。
+  **实证（2026-12-07）**: 修复前 `serial_mux --help` 在 PowerShell 下乱码；
+  修复后同一命令在 PowerShell 与 Git Bash 下中文均正常。未设
+  `PYTHONIOENCODING` 的条件下 22 个入口逐个 `--help` rc=0（`mcp_server` 因
+  本机 mcp 2.x 按 F-256 设计拒绝启动，与本次无关）。
+  **CRLF 项**: 复核后无改动——hooks 行为测试本就以 `newline="\n"` 写夹具并
+  显式 `core.autocrlf=false`，不受 Windows 全局 autocrlf 影响。
+  **测试**: `python -m unittest tests.test_cli_utf8` → 3/3 OK。
+
+- **F-269 (refactor, tests): 62 个工单编号测试文件按被测模块归并成 39 个模块测试文件**（本条即记账 commit）:
+  **动机**: tests/ 里 `test_f237_*`～`test_f246_*` 共 62 个文件按"哪张工单"
+  而不是"测哪个模块"组织，找某模块的测试要翻工单号；同模块的补测散落在
+  3~6 个文件里。
+  **做法**: 单模块文件整文件并入 `<模块>.py`；跨模块的 8 个文件按测试类
+  拆分到各自模块（类所需的模块级 helper 随类走）。合并脚本按 AST 取顶层
+  语句，重名（`_FakeProc` / `_cfg` / `ROOT` 等 13 组）用 token 级改名解决，
+  源文件 docstring 转注释保留出处。
+  **守恒证据**: 合并前后用 AST 逐类计数——HEAD 2320 个 `test*` 方法，合并后
+  2323（= 2320 + 本次新增 `test_cli_utf8` 3 条），零丢失；全量
+  `unittest discover` 2379 例 OK（skipped=4）。ruff 与
+  `coverage_lint --strict` 全绿；`test_stub_ratchet` 快照零变动（62 个源
+  文件本来就没有全局打桩条目）。
+  **文件面**: tests/ 184 → 144 个 .py。目标文件按模块命名（如
+  `test_openocd_gdb.py`、`test_serial_mux.py`、`test_verify.py`），合并来源
+  在文件内以 `# ── merged from tests/<原名> ──` 标注。
+  **自查修复**: 首轮合并把 `test_hw_lease.CrashRecoveryTests` 误判为启动引导
+  （该类体内含 `sys.path.insert` 的子进程片段）而漏并；AST 计数对账发现后
+  收窄判定（仅模块级语句才算引导）并单独重跑，测试数守恒。
+
+- **F-270 (fix+test, 数据面): feedback_db 跨进程锁 — WB-05 N-1 收口（并发落账零丢失）**（本条即记账 commit）:
+  **缺陷**: `log_event` 的"事件 ID 查重 → 事件文件落盘 → 主索引读改写"
+  三步无锁。`atomic_write_json` 只防撕裂、不防丢更新：两个进程各自 load 旧
+  索引、各自 append，后写覆盖先写；同秒 ID 查重两侧都判"未占用"，事件文件
+  互相覆盖而索引指向幸存那条。`update_calibration` 同为无锁读改写。
+  **修法**: 复用 `wb_common.file_lock`（F-232 已收口的 fcntl/msvcrt 字节锁 +
+  30s 超时，不降级），`log_event` 三步收进同一临界区；`update_calibration`
+  用独立哨兵；锁序恒为 feedback_db → calibration，不成环。事件详情文件改走
+  `atomic_write_json`；该函数补 `flush` + `fsync` 再 `os.replace`（replace
+  原子但不等数据落盘）。
+  **测试**: 新增 `ConcurrentLogEventTests` —— 6 线程 × 3 事件与 8 进程 × 2
+  事件两条真跑钉，断言 total_events / 索引条数 / 唯一 ID / 事件文件数四方
+  相等。
+  **RED 实证（2026-12-07）**: 把 `feedback_db.file_lock` 换成
+  `contextlib.nullcontext`（模拟修复前无锁）后线程用例立刻失败
+  （`PermissionError: 另一个程序正在使用此文件`）—— 说明钉确实咬得住并发
+  丢更新，而不是恒绿摆设；恢复锁后 33/33 OK。
+  **复审修复（2026-12-07）**: ① 加锁前不再调用会 `sys.exit` 的
+  `_feedback_dir()`——改为 `_project_feedback_dir()` 返回 None 时退化为
+  不加锁（真正的落盘路径仍会给出同样的报错），修掉「陌生人 clone 下
+  纯逻辑单测被 exit 1 打死、CI 五个 job 全红」的回归；新增回归钉
+  `CalibrationWithoutProjectRootTests`。② 删除 `return eid` 后的重复死代码。
+  ③ 模块 docstring 的「无锁、单会话假设」说明同步改写。
+  **顺带**: `test_d1_valid_outcomes_still_has_no_calibration_weight` 原来取函数后 1200 字符做断言窗，加锁缩进后窗口不够；改为切到下一个顶层 `def`（钉意不变，判定面反而更严）。
+
+- **F-271 (docs+test, 跨平台): Linux 真机模板 + pin-mapping 交叉校验；GAP-F-21 补数裁定**（本条即记账 commit）:
+  **F-031**: 新增 `docs/linux-hardware.md` —— udev 规则（ST-Link / CMSIS-DAP /
+  CH340 / FTDI / ESP32 USB-JTAG）、OpenOCD 连通性、RTT 与 ESP32 采集、
+  hw-smoke Linux runner 接入说明；README 已知限制条目加指针。文档明确写
+  **模板、非验收记录**，避免把"操作说明"读成"已在 Linux 验过"。
+  **F-032**: `serial_mux --help` 增加平台限制 epilog（PTY 层依赖 socat、
+  仅 Linux/macOS；Windows 返回 `socat_missing`；verify 可直连串口不经 mux）。
+  Windows 侧原有 `socat_missing` 可行动报错保持不变。
+  **GAP-F-21 裁定（2026-12-07）**: 任务书设想的"从 stm32f103xg.h / 参考手册
+  寄存器定义提取引脚复用表"不成立——CMSIS 头只有寄存器定义、无引脚复用表；
+  本机无 DS5319；st.com 对 curl 返回 567、对 WebFetch 返回 503。按仓规
+  "无出处不入册"，数据维持 CAN 四行，不按记忆硬造；数据档
+  `_meta.completion_gap` 写明补数三步（逐行页码引文 → QUOTE_LEDGER
+  行数+指纹 → 交叉校验）。
+  新增 `tests/test_pin_mapping_crosscheck.py` 把"已入册行必须自洽"钉死：
+  外设存在性（对 ref.json peripherals）、LQFP48 封装边界、关系表信号一致
+  （有 `_relationships.pins` 的外设逐行比对，CAN 无关系表只做前两条）、
+  gen-maps `tim_ch_pins` 与 ref 关系表 TIM2-4 十二对逐脚互证。补数落地时
+  这些检查自动生效。
+  **复审修复（2026-12-07）**: 交叉校验里 `checked` 的恒真断言改为
+  `assertEqual(checked, 0)`（钉住「当前只有 CAN」的现状，补数后必须同步改），
+  否则该检查会永远静默通过。
+  **测试**: `python -m unittest tests.test_pin_mapping
+  tests.test_pin_mapping_crosscheck` → 24/24 OK。
+
 - **F-247 (ci, 补账): hw-smoke 真机 runner 启用两笔 — machine.json 注入 + 自托管 runner 改用本机 Python**:
   **① 注入步骤**（`3371aef`）: 新增 Provision 步骤，由仓库变量
   `HW_MACHINE_JSON` 指向本机源文件复制进 `GITHUB_WORKSPACE`；未设置即
@@ -4410,7 +4540,7 @@
   路径被真机用到以自解释 FileNotFoundError 报错，F-011 显式原则）；gcc_build
   局部副本改委托单一实现；machine.json 转本机维护不再入库（1605e92 *(legacy, 9-01 历史重写后失效)*、4e953c4 *(legacy, 9-01 历史重写后失效)*、
   6c32584 *(legacy, 9-01 历史重写后失效)*）。
-- **个人路径中性化**: 历史文档 11 处 `C:\Users\<用户名>` 形态清洗为
+- **个人路径中性化**: 历史文档 11 处 `盘符:<sep>Users<sep><用户名>` 形态清洗为
   `%USERPROFILE%`/`<用户名>` 写法；不重写 git 历史（约 30 个 git show 证据链
   与 v0.2 tag 指向依赖现有 commit 图，理由见 commit body）（399657b *(legacy, 9-01 历史重写后失效)*）。
 - **提示去硬编码**: verify 失败现场 agent_hint 随 TOOLKIT_ROOT 推导、gen_periph

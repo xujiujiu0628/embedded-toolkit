@@ -38,6 +38,7 @@ import json
 import os
 import re
 import sys
+from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -352,6 +353,7 @@ def lint_project(project: str):
 
 
 def main(argv=None) -> int:
+    force_utf8_streams()  # F-268: argparse 之前切 UTF-8 (Windows 控制台 --help 乱码)
     ap = argparse.ArgumentParser(description="故障路径静态闸 (R1/R2/R3 + R4 告警)")
     ap.add_argument("--project", required=True)
     ap.add_argument("--json", action="store_true")

@@ -89,6 +89,10 @@ def atomic_write_json(path, data):
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+            # F-270: flush + fsync 后再 replace —— 断电/崩溃窗口内不留
+            # 空壳 (os.replace 原子, 但不等数据落盘)。
+            f.flush()
+            os.fsync(f.fileno())
     except BaseException:
         # BaseException: Ctrl-C 中途同样不留残骸; 原异常原样上抛不吞不裹。
         try:
@@ -257,6 +261,8 @@ def force_utf8_streams():
     输出会崩或乱码; StringIO 等无 reconfigure 的流静默跳过 (测试缝)。"""
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8")
+            # F-268: errors="replace" —— 终端编码不支持时降级为替代符,
+            # 不让一条不可编码字符把整段诊断输出变成 traceback。
+            stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
