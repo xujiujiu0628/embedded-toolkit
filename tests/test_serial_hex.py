@@ -29,19 +29,6 @@ import serial_hex  # noqa: E402
 
 
 # ── merged from tests/test_f238_serial_hex.py ──
-# F-238: serial_hex 主循环与输出面补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/serial_hex.py` 此前 28% 覆盖（2026-11-02 实测）：`main()` 整段
-# （读循环 / 空闲冲刷 / 退出冲刷 / 信号 / 错误出口）从未执行。
-# 
-# ## 夹具
-# 
-# `connect_serial` / `resolve_serial_config` / `update_state_entry` 用模块引用
-# 替换（仓内合法形态），假串口按块吐预置字节；不碰真机、不依赖 pyserial 端口。
-# `sys.stderr` 用带 `.buffer` 的 StringIO 子类承接（main 末尾直接写
-# `sys.stderr.buffer`，普通 StringIO 会 AttributeError）。
 
 class _CaptureErr(io.StringIO):
     """同时提供 text 与 .buffer 的 stderr 替身。"""

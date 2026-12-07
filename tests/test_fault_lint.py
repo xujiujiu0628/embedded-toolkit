@@ -211,5 +211,25 @@ int f(void) {
         self.assertNotIn("R1", rules)
 
 
+
+class R4WordBoundary(_Base):
+    """M-3: R4 的通信模块判据必须整词匹配，不能被 scan.c 里的 can 命中。"""
+
+    def test_scan_c_does_not_look_like_a_can_bus(self):
+        self.write("scan.c", "void f(void) {}\n")
+        findings, _ = fault_lint.lint_project(self.proj)
+        self.assertNotIn("R4", [f["rule"] for f in findings])
+
+    def test_can_c_still_counts_as_comm_module(self):
+        self.write("can.c", "void f(void) {}\n")
+        findings, _ = fault_lint.lint_project(self.proj)
+        self.assertIn("R4", [f["rule"] for f in findings])
+
+    def test_my_can_driver_still_counts(self):
+        self.write("my_can.c", "void f(void) {}\n")
+        findings, _ = fault_lint.lint_project(self.proj)
+        self.assertIn("R4", [f["rule"] for f in findings])
+
+
 if __name__ == "__main__":
     unittest.main()

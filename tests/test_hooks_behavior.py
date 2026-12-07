@@ -244,5 +244,39 @@ class BashResolverTests(unittest.TestCase):
         self.assertEqual(cands, sorted(cands, key=cands.index), "候选顺序不稳")
 
 
+
+@unittest.skipUnless(BASH, BASH_SKIP_REASON)
+class OnlyAddedLinesTests(HookProbeBase):
+    """M-3: 两个 hooks 只该拦**新增**代码，不该被删除行/注释行误触。"""
+
+    def test_malloc_deletion_is_allowed(self):
+        self._stage_c("a.c", "void f(void){ p = malloc(4); }\n")
+        self._git("commit", "-qm", "add malloc")
+        self._stage_c("a.c", "void f(void){ p = 0; }\n")   # 删除 malloc
+        rc, out = self._run_hook("block-malloc.sh")
+        self.assertEqual(rc, 0, out)
+
+    def test_malloc_addition_still_blocked(self):
+        self._stage_c("a.c", "void f(void){ p = 0; }\n")
+        self._git("commit", "-qm", "base")
+        self._stage_c("a.c", "void f(void){ p = malloc(4); }\n")   # 新增 malloc
+        rc, out = self._run_hook("block-malloc.sh")
+        self.assertEqual(rc, 2, out)
+
+    def test_indented_comment_hal_delay_allowed(self):
+        self._stage_c("b.c", "void f(void){ g(); }\n")
+        self._git("commit", "-qm", "base")
+        self._stage_c("b.c", "void f(void){\n  // HAL_Delay() 仅注释\n  g();\n}\n")
+        rc, out = self._run_hook("block-hal-delay-in-logic.sh")
+        self.assertEqual(rc, 0, out)
+
+    def test_real_hal_delay_still_blocked(self):
+        self._stage_c("b.c", "void f(void){ g(); }\n")
+        self._git("commit", "-qm", "base")
+        self._stage_c("b.c", "void f(void){ HAL_Delay(10); }\n")
+        rc, out = self._run_hook("block-hal-delay-in-logic.sh")
+        self.assertEqual(rc, 2, out)
+
+
 if __name__ == "__main__":
     unittest.main()

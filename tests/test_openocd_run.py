@@ -28,17 +28,6 @@ import openocd_run  # noqa: E402
 
 
 # ── merged from tests/test_f241_openocd_run.py ──
-# F-241: openocd_run 的 main 校验链与结果封装补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/openocd_run.py` 此前 72% 覆盖（2026-11-02 实测）：`main()` 的
-# 参数缺失 / operation_mode 非法 / raw 确认门 / 固件不存在 / run_openocd
-# 错误与成功封装（含 flash 的状态落账与配置写回）未执行。
-# 
-# ## 夹具
-# 
-# runtime 依赖模块引用替换；`run_openocd` 返回合成结果，不接探针。
 
 def _params(**over):
     base = {"board": "b.cfg", "board_source": "cli",

@@ -11,6 +11,7 @@ probe_error 分支从未被真实断言过。
 
 import glob
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -253,6 +254,34 @@ class PhysicalGateTests__f244_small_modules(unittest.TestCase):
             stdout="PHYS_GATE_RESULT samples=100 edges=2 elapsed_ms=10000 fail_reads=0\n")
         self.assertEqual(result["status"], "insufficient_samples")
 
+
+
+class WorkspaceFallbackAndHiddenKwargs(unittest.TestCase):
+    """M-2: workspace=None 不得 TypeError；Popen 带 hidden_subprocess_kwargs。"""
+
+    def test_workspace_none_falls_back_to_cwd(self):
+        td = tempfile.mkdtemp()
+        old = os.getcwd()
+        os.chdir(td)
+        try:
+            with mock.patch.object(physical_gate, "resolve_openocd_cfg",
+                                   side_effect=physical_gate.OpenocdCfgError("x")):
+                r = physical_gate.step_physical_gate(
+                    {"enable": True, "expected_toggles_per_sec": 4.0}, 5,
+                    workspace=None)
+            self.assertEqual(r["status"], "probe_error")
+            self.assertTrue(os.path.isdir(
+                os.path.join(td, ".workbench", "build")))
+        finally:
+            os.chdir(old)
+            shutil.rmtree(td, ignore_errors=True)
+
+    def test_popen_call_includes_hidden_kwargs(self):
+        # 静态检查: Popen 调用带 **hidden_subprocess_kwargs() (避免 mock 全局 subprocess
+        # 触发 test_stub_ratchet 的 B 式判据)。
+        with open(physical_gate.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn("**hidden_subprocess_kwargs()", src)
 
 if __name__ == "__main__":
     unittest.main()

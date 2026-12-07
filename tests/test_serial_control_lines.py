@@ -101,6 +101,9 @@ class _FakeServerSock:
     def close(self):
         pass
 
+    def accept(self):
+        raise OSError("closed")   # M-4: 让 _accept_loop 走 except OSError 体面退出
+
 
 class _FakeSockModule:
     AF_INET = socket.AF_INET

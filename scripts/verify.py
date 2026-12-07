@@ -26,7 +26,6 @@ archive 路径, 唤起 keil_build / keil_analyze 需手动 cp 副本到仓内。
 """
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -48,7 +47,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from wb_common import (TOOLKIT_ROOT, find_project_root, load_machine,
-                       toolkit_version, version_ok)
+                       sha256_file_or_none, toolkit_version, version_ok)
 
 def _openocd_target() -> dict:
     """F-235: exe + cfg 随工程 toolchain 分流 (替代原 _openocd_exe)。
@@ -165,17 +164,8 @@ _CONFIG_ATTESTATION: dict = {}
 
 
 def _sha256_file(path: str | None) -> str | None:
-    """文件字节摘要; 读不到返回 None (不可读本身就是信息, 不编造摘要)。"""
-    if not path:
-        return None
-    try:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                h.update(chunk)
-        return h.hexdigest()
-    except OSError:
-        return None
+    """文件字节摘要; 读不到返回 None (M-5.1: 薄封装 wb_common 共享实现)。"""
+    return sha256_file_or_none(path)
 
 
 def _record_config_attestation(project_root: str) -> None:
@@ -746,6 +736,23 @@ class BadPatternError(Exception):
     """
 
 
+class PreflightError(SystemExit):
+    """H-2: 预检/门禁拒绝, 走 _output 唯一出口 (含 --json 与 --junit-xml)。
+
+    继承 `SystemExit` 是刻意的: 既保留既有调用方/测试对 `SystemExit` 的
+    预期与退出码语义 (exit_code 落到 .code), 又让 main() 能在 `except
+    SystemExit: raise` 之前拦下它、补出结构化 JSON / JUnit —— 旧实现
+    直接 `print(stderr)+sys.exit`, `--json` 下 stdout 零字节、JUnit 不落盘。
+    """
+
+    def __init__(self, status, message, exit_code=1, details=None):
+        super().__init__(exit_code)
+        self.status = status
+        self.message = message
+        self.exit_code = exit_code
+        self.details = list(details or [])
+
+
 def _fail_fast_on_bad_patterns(config):
     """F-216/F-217: 编译期校验期望正则, 非法即烧录前拦下。
 
@@ -800,7 +807,9 @@ def _prepare_context(args):
     if not WORKSPACE:
         print("错误: 未找到工程根 (含 .workbench/config.json), 请在工程目录内运行或用 --project 指定",
               file=sys.stderr)
-        sys.exit(1)
+        raise PreflightError(
+            "preflight_failed",
+            "未找到工程根 (含 .workbench/config.json), 请在工程目录内运行或用 --project 指定")
     WORKSPACE = os.path.abspath(WORKSPACE)
     _record_config_attestation(WORKSPACE)
     _AUDIT_FAILURES.clear()   # 每次运行从零起算, 不继承上一次的失败留痕
@@ -808,7 +817,7 @@ def _prepare_context(args):
         config = load_config(WORKSPACE)
     except ConfigError as e:
         print(f"错误: 工程配置非法: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise PreflightError("preflight_failed", f"工程配置非法: {e}")
     # GAP-F-19 (F-190/T3, 维护者裁定 fail-fast): 三标记任一在场而三键不齐/
     # 取值非法的混配工程, 在任何构建/烧录动作之前显式报错退 1——宁可停也
     # 不许拿缺省派发面 (openocd/semihosting) 去 ESP 工程上跑 (F-188"只列
@@ -823,7 +832,10 @@ def _prepare_context(args):
         print('  正确配法示例: {"builder": "idf", "flash": {"backend": '
               '"esptool", "port": "COM3"}, "capture": {"backend": "uart", '
               '"port": "COM3"}}', file=sys.stderr)
-        sys.exit(1)
+        raise PreflightError(
+            "preflight_failed",
+            "ESP 后端配置混配 (GAP-F-19 fail-fast): 检出 ESP 标记但三键不齐/非法",
+            details=problems)
     builder = config.get("builder", "gcc")   # 构建后端 (gcc | keil[legacy], 2026-08-28 默认翻转为 gcc)
 
     # legacy 模式没有非空断言时, 任意捕获输出都会 vacuous PASS。构建/烧录前
@@ -836,7 +848,9 @@ def _prepare_context(args):
         print("错误: legacy 模式无任何断言 (config.verify.expect / "
               "expect_patterns 均为空, 且未加 --require-tgl) — 空断言会产生"
               " vacuous PASS, 已在构建/烧录前拒绝", file=sys.stderr)
-        sys.exit(1)
+        raise PreflightError(
+            "preflight_failed",
+            "legacy 模式无任何断言 (config.verify.expect / expect_patterns 均为空, 且未加 --require-tgl)")
 
     # F-216: 期望正则的**编译期**校验 —— 必须在任何构建/烧录之前。
     # 旧实现把 re.search 放在判定阶段 (verify()), 非法正则要等烧完板子
@@ -849,7 +863,9 @@ def _prepare_context(args):
     cfg_min = config.get("toolkit_min_version")
     if cfg_min and not version_ok(toolkit_version(), cfg_min):
         print(f"错误: 工具库版本 {toolkit_version()} 低于工程要求 {cfg_min}", file=sys.stderr)
-        sys.exit(1)
+        raise PreflightError(
+            "preflight_failed",
+            f"工具库版本 {toolkit_version()} 低于工程要求 {cfg_min}")
 
     return config, builder
 
@@ -890,10 +906,31 @@ def main():
 
     try:
         _run_pipeline(args)
+    except PreflightError as e:
+        _fail_with_preflight(e, args)
     except SystemExit:
         raise                       # argparse 自身的用法错误, 语义已明确
     except BaseException as e:      # noqa: BLE001 — 信封边界, 刻意兜全量
         _fail_with_envelope(e, args)
+
+
+def _fail_with_preflight(exc: "PreflightError", args) -> None:
+    """H-2: 预检/门禁拒绝 → 标准失败结构, 走 _output 唯一出口。
+
+    人类可读提示已在 raise 处打到 stderr (与旧行为逐字一致); 这里只补
+    --json 的 stdout、evidence/config_attestation 与 --junit-xml, 再把
+    退出码原样带出 (1=预检失败, 2=设备锁/HIL 门禁拒绝)。
+    """
+    result = {
+        "status": exc.status,
+        "error": exc.message,
+        "details": list(exc.details or []),
+        "steps": {},
+        "preflight": True,
+        "evidence": "static",
+    }
+    _output(result, as_json=getattr(args, "json", False))
+    sys.exit(exc.exit_code)
 
 
 def _fail_with_envelope(exc: BaseException, args) -> None:
@@ -981,7 +1018,7 @@ def _run_pipeline(args):
         expectations = load_expectations(WORKSPACE)
     except ExpectationError as e:
         print(f"错误: 期望清单非法: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise PreflightError("preflight_failed", f"期望清单非法: {e}")
     expect_mode = "manifest" if expectations is not None else "legacy"
     # F-104 迁移告警: manifest 存在时 legacy expect/expect_patterns 整体失效
     # 曾是静默行为——工程同时持有两套期望配置时, 编辑 config.verify.expect
@@ -1032,7 +1069,11 @@ def _run_pipeline(args):
               f'--project "{WORKSPACE}" --attest --note "<确认了什么>"',
               file=sys.stderr)
         print("  确实要先跑一次未核对的: 加 --skip-physical (会记进证据)", file=sys.stderr)
-        sys.exit(1)
+        raise PreflightError(
+            "physical_gate_blocked",
+            str(_pcl.get("reason", "物理检查清单未通过")),
+            details=[f"[{_it['id']}] {_it['cat']}: {_it['text']}"
+                     for _it in (_pcl.get("items") or [])])
 
     hex_file, elf_file = _run_build_step(
         args, config, builder, result, max_retries, retry_delay)
@@ -1147,14 +1188,6 @@ def _run_build_step(args, config, builder, result, max_retries, retry_delay):
             "matched": analyze.get("summary", {}).get("matched", 0),
             "unmatched": analyze.get("summary", {}).get("unmatched", 0),
         }
-        if analyze.get("status") == "error":
-            result["status"] = "build_has_errors"
-            result["error"] = f"Build has {analyze.get('summary', {}).get('errors', 0)} error(s)"
-            _save_failure_context(result, max_retries, workspace=WORKSPACE)
-            _output(result, args.json)
-            # F-047 自审 Finding 2: 早退路径也必须落 checkpoint
-            _record_checkpoint_early_exit(result, args)
-            sys.exit(1)   # 失败早退必须非零 (审计: 原先恒 0 误导脚本化调用方)
         if analyze.get("summary", {}).get("unmatched", 0) > 0:
             result["steps"]["analyze"]["review_needed"] = True
             result["steps"]["analyze"]["review_command"] = "/review:build"
@@ -1203,7 +1236,9 @@ def _run_flash_step(args, config, result, hex_file, sim_mode, max_retries,
             wait=getattr(args, "lease_wait", 0.0))
         if not lease.get("ok"):
             print(f"错误: {lease.get('error', '设备锁获取失败')}", file=sys.stderr)
-            sys.exit(2)
+            raise PreflightError(
+                "resource_busy", str(lease.get("error", "设备锁获取失败")),
+                exit_code=2, details=[str(lease.get("holder", ""))])
     if sim_mode:
         result["steps"]["flash"] = {
             "status": "skipped",
@@ -1217,7 +1252,7 @@ def _run_flash_step(args, config, result, hex_file, sim_mode, max_retries,
         if not allowed:
             _release_hw_lease(lease)
             print(f"错误: {deny_reason}", file=sys.stderr)
-            sys.exit(2)
+            raise PreflightError("hil_origin_denied", str(deny_reason), exit_code=2)
         flash_attempts = []
         flash_ok = False
         for attempt in range(max_retries + 1):
@@ -1287,7 +1322,7 @@ def _run_capture_step(args, config, result, lease, sim_mode, cap_backend,
         if not allowed_capture:
             _release_hw_lease(lease)
             print(f"错误: {deny_reason_capture}", file=sys.stderr)
-            sys.exit(2)
+            raise PreflightError("hil_origin_denied", str(deny_reason_capture), exit_code=2)
     capture_started = time.time()
     capture_timeout = resolve_capture_timeout(args.timeout, config.get("capture", {}))
     # F-016: 预告窗口 (stderr, 不污染 --json 的 stdout); 人工输入期望需知何时按键
@@ -1677,8 +1712,9 @@ def _finalize_run(args, config, result, lease, max_retries, captured_text):
     # F-131: flash+capture 段结束 (含 post_reset 的 OpenOCD 复用) — 释放租约
     _release_hw_lease(lease)
 
-    # 验证失败 (fail/timing_fail) 时保存失败现场供 Agent 分析
-    if result["status"] in ("fail", "timing_fail"):
+    # 验证失败/时序失败/物理门控失败 时保存失败现场供 Agent 分析 (M-2:
+    # failure_context 已专门处理 physical_gate_failed, 旧判定漏了它, 提示分支成半死路径)
+    if result["status"] in ("fail", "timing_fail", "physical_gate_failed"):
         _save_failure_context(result, max_retries, capture_text=captured_text, workspace=WORKSPACE)
 
     # 注入点 ③: 自动记录反馈事件（异步，失败不影响主流程结论，但必须留痕 — F-004）。
@@ -1852,6 +1888,18 @@ def _output(result: dict, as_json: bool):
                 print(tb.rstrip())
             print("\n" + "=" * 60)
             print("  Verdict: INTERNAL ERROR")
+            print("=" * 60)
+            return
+
+        if result.get("preflight"):
+            print("\n  预检/门禁拒绝:")
+            print(f"    状态: {result.get('status')}")
+            print(f"    原因: {result.get('error', '?')}")
+            for _d in result.get("details") or []:
+                if _d:
+                    print(f"      - {_d}")
+            print("\n" + "=" * 60)
+            print(f"  Verdict: {str(result.get('status', '')).upper()}")
             print("=" * 60)
             return
 

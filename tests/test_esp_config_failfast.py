@@ -218,7 +218,10 @@ class MixedConfigFailFastTests(_MainFlowHarness):
             with self.subTest(marker=marker):
                 r = self._run(cfg)
                 self.assertEqual(r["code"], 1, r["stderr"])
-                self.assertEqual(r["stdout"], "")   # 未进管线, 无 JSON
+                # H-2: 预检拒绝改走 _output —— --json 下必有结构化 JSON, 不再零字节
+                payload = json.loads(r["stdout"])
+                self.assertEqual(payload["status"], "preflight_failed")
+                self.assertIn("GAP-F-19", payload["error"])
                 r["build_mock"].assert_not_called()
                 r["flash_mock"].assert_not_called()
                 text = r["stderr"]

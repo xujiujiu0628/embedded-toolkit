@@ -33,21 +33,6 @@ import openocd_itm  # noqa: E402
 
 
 # ── merged from tests/test_f238_openocd_itm.py ──
-# F-238: openocd_itm 主流程补测（参数解析 / 服务启动 / trace 循环 / 错误出口）。
-# 
-# ## 覆盖对象
-# 
-# `scripts/openocd_itm.py` 此前 32% 覆盖（2026-11-02 实测）：`main()` 整段
-# （~225 行）从未执行。本文件用模块引用替换把 OpenOCD 进程、ITM 就绪探测与
-# trace socket 全部假化，跑通成功路径与五条错误出口，不碰探针。
-# 
-# ## 夹具
-# 
-# - `_FakeProc.poll()` 返回 0 → trace 循环在 socket.timeout 时退出；
-# - `_FakeSock` 先吐一块数据再抛 `socket.timeout`；
-# - 所有 runtime 依赖（resolve_param / resolve_openocd_params /
-#   start_openocd_server / wait_itm_ready / emit_stream_record / cleanup /
-#   update_state_entry / save_project_config）均为模块引用替换。
 
 class _FakeProc:
     def __init__(self, rc=0):

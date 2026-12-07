@@ -29,17 +29,6 @@ import serial_scan  # noqa: E402
 
 
 # ── merged from tests/test_f238_serial_scan.py ──
-# F-238: serial_scan 的芯片映射与 CLI 输出补测。
-# 
-# ## 覆盖对象
-# 
-# `scripts/serial_scan.py` 此前 42% 覆盖（2026-11-02 实测）：`main()` 的
-# 空列表 / 非空列表 / Mux 运行中 / 错误出口，以及 `load_chip_map` 的异常
-# 回落从未执行。
-# 
-# ## 夹具
-# 
-# `scan_serial_ports` / `get_mux_info` 模块引用替换，不枚举真实端口。
 
 def _run_main(argv, ports, err="", mux=None):
     out = io.StringIO()
