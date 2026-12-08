@@ -560,11 +560,11 @@ embedded-toolkit/
 - [`templates/hardfault_rtt.c`](templates/hardfault_rtt.c) — RTT 工程 C 级
   HardFault 现场 handler（F-115）：新工程接入 = 复制到 User/ + Makefile
   C_SOURCES 加一行 + 删除工程自有 `HardFault_Handler` 死循环桩让位强符号
-- Keil 退役区唤起（archive 物理副本）：`<d-claude-root>\archive\
-  embedded-toolkit-keil-legacy-20260905\README.md`——2026-09-05 F-067b 起
-  Keil 退役桥（keil_build / keil_analyze / keil_project + 错误码库等）已从
-  仓内拆出；按需唤起见该 README（也可走 `EMBEDDED_TOOLKIT_KEIL_ARCHIVE`
-  环境变量指 archive 路径）
+- Keil 退役区（历史）：2026-09-05 F-067b 起 Keil 构建链（keil_build / keil_analyze /
+  keil_project + 错误码库等）已从仓内拆到维护者 archive 物理副本；此后 verify.py 的
+  archive 退役桥也已整体移除，`builder="keil"` 现按未知后端明确报错——现行
+  `python scripts/verify.py` 只支持 `builder=gcc | idf`。历史归档副本仅供查阅，
+  不再接入现行工具链
 - 维护者 ↔ Agent 协作私约（handoff 对账链、fresh-checker 模板等）自 0.4 边界
   决策迁维护者私有仓，公开工具库不含；公开面机制本体见 `handoff_guard` 与
   CHANGELOG 治理账
