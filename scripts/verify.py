@@ -30,14 +30,6 @@ import sys
 import time
 import traceback
 
-# refactor/verify-pipeline: 以脚本方式运行 (python scripts/verify.py / -I ...) 时
-# 本模块名为 __main__; 下沉子模块内 `import verify as _v` 必须拿到**同一份**模块
-# 状态 (WORKSPACE / _JUNIT_OUT / _AUDIT_FAILURES ...)。注册别名让 __main__ 与
-# verify 指向同一 module 对象, 避免"双导入→状态分裂" (仅脚本直跑时生效;
-# `import verify` 正常导入时 __name__ == 'verify', setdefault 为空操作)。
-if __name__ == "__main__":
-    sys.modules.setdefault("verify", sys.modules[__name__])
-
 
 WORKSPACE = None  # 工程根, main() 中 --project 或 cwd 向上发现后设置
 
@@ -53,14 +45,70 @@ if str(_SCRIPTS_DIR) not in _sys.path:
 from wb_common import (TOOLKIT_ROOT, find_project_root, load_machine,
                        toolkit_version, version_ok)
 
-# verify 拆分 (refactor/verify-pipeline): 纯逻辑下沉到 5 个子模块, 此处再导出
-# 保持 verify.X 调用面 / 白盒 patch 点不变。子模块内对有副作用的执行原语用
-# `import verify as _v` 在调用时取, 故 patch verify.<name> 仍然生效。
-from verify_preflight import BadPatternError, ConfigError, HIL_ORIGINS, PreflightError, _CONFIG_ATTESTATION, _attach_config_attestation, _fail_fast_on_bad_patterns, _record_config_attestation, _sha256_file, enforce_hil_origin, load_config  # noqa: E402,F401
-from verify_build import step_analyze, step_build  # noqa: E402
-from verify_backend import _finish_capture_timeout, step_flash  # noqa: E402
-from verify_judge import EVIDENCE_LEVELS, EVIDENCE_REAL, EVIDENCE_SIM, EVIDENCE_STATIC, _empty_capture_note, _evidence_level, _hardfault_trigger, cli_expectations, verify  # noqa: E402,F401
-from verify_report import _build_result_str, _output, _sanitize_text  # noqa: E402
+# verify 拆分 (refactor/verify-decouple-context): 纯逻辑下沉到 5 个子模块; 子模块
+# **不反向 import verify**, 有副作用原语/运行时状态由下方**薄外壳**在调用点显式注入。
+# 外壳读本模块同名全局 (run_py / GCC_BUILD / WORKSPACE / _JUNIT_OUT ...), 因此
+# 白盒测试 mock.patch.object(verify, "<name>") 仍然生效。
+from verify_preflight import BadPatternError, ConfigError, HIL_ORIGINS, PreflightError, _CONFIG_ATTESTATION, _attach_config_attestation, _record_config_attestation, _sha256_file, enforce_hil_origin, load_config  # noqa: E402,F401
+from verify_preflight import _fail_fast_on_bad_patterns as _impl_fail_fast_on_bad_patterns
+from verify_build import step_analyze  # noqa: E402  (纯函数, 直接再导出)
+from verify_build import step_build as _impl_step_build
+from verify_backend import _finish_capture_timeout as _impl_finish_capture_timeout
+from verify_backend import step_flash as _impl_step_flash
+from verify_judge import EVIDENCE_LEVELS, EVIDENCE_REAL, EVIDENCE_SIM, EVIDENCE_STATIC, _evidence_level, _hardfault_trigger, cli_expectations, verify  # noqa: E402,F401
+from verify_judge import _empty_capture_note as _impl_empty_capture_note
+from verify_report import _build_result_str, _sanitize_text  # noqa: E402
+from verify_report import _output as _impl_output
+
+
+def step_build(config, builder="gcc", rebuild=False):
+    """薄外壳: 读本模块运行时原语 (可被白盒 patch) 后委托 verify_build。"""
+    return _impl_step_build(config, builder, rebuild,
+                            run_py=run_py, gcc_build=GCC_BUILD,
+                            esp_runtime=esp_runtime, workspace=WORKSPACE)
+
+
+def step_flash(hex_file, config=None):
+    """薄外壳: 读本模块运行时原语 (可被白盒 patch) 后委托 verify_backend。"""
+    return _impl_step_flash(
+        hex_file, config, workspace=WORKSPACE, esp_runtime=esp_runtime,
+        openocd_target=_openocd_target, run_cmd=run_cmd,
+        marker_present=marker_present, action_done_cmd=ACTION_DONE_CMD,
+        openocd_cfg_error=OpenocdCfgError)
+
+
+def _finish_capture_timeout(proc, result, capture_timeout, max_retries,
+                            as_json, lease=None, method="semihosting",
+                            tool="OpenOCD"):
+    """薄外壳: 注入采集收尸依赖后委托 verify_backend。"""
+    return _impl_finish_capture_timeout(
+        proc, result, capture_timeout, max_retries, as_json,
+        lease=lease, method=method, tool=tool,
+        filter_capture_lines=_filter_capture_lines,
+        sanitize_text=_sanitize_text, release_hw_lease=_release_hw_lease,
+        save_failure_context=_save_failure_context, output=_output,
+        workspace=WORKSPACE)
+
+
+def _output(result, as_json):
+    """薄外壳: 注入 attestation/audit/junit 依赖后委托 verify_report。"""
+    return _impl_output(
+        result, as_json,
+        attach_config_attestation=_attach_config_attestation,
+        attach_audit_status=_attach_audit_status,
+        junit_out=_JUNIT_OUT, workspace=WORKSPACE)
+
+
+def _fail_fast_on_bad_patterns(config):
+    """薄外壳: 注入期望清单装载依赖后委托 verify_preflight。"""
+    return _impl_fail_fast_on_bad_patterns(
+        config, load_expectations=load_expectations,
+        expectation_error=ExpectationError, workspace=WORKSPACE)
+
+
+def _empty_capture_note(config):
+    """薄外壳: 注入后端判据后委托 verify_judge。"""
+    return _impl_empty_capture_note(config, esp_backend_mode=_esp_backend_mode)
 
 def _openocd_target() -> dict:
     """F-235: exe + cfg 随工程 toolchain 分流 (替代原 _openocd_exe)。
