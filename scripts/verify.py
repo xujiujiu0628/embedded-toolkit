@@ -25,11 +25,18 @@ r"""
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import time
 import traceback
+
+# refactor/verify-pipeline: 以脚本方式运行 (python scripts/verify.py / -I ...) 时
+# 本模块名为 __main__; 下沉子模块内 `import verify as _v` 必须拿到**同一份**模块
+# 状态 (WORKSPACE / _JUNIT_OUT / _AUDIT_FAILURES ...)。注册别名让 __main__ 与
+# verify 指向同一 module 对象, 避免"双导入→状态分裂" (仅脚本直跑时生效;
+# `import verify` 正常导入时 __name__ == 'verify', setdefault 为空操作)。
+if __name__ == "__main__":
+    sys.modules.setdefault("verify", sys.modules[__name__])
 
 
 WORKSPACE = None  # 工程根, main() 中 --project 或 cwd 向上发现后设置
@@ -44,7 +51,16 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from wb_common import (TOOLKIT_ROOT, find_project_root, load_machine,
-                       sha256_file_or_none, toolkit_version, version_ok)
+                       toolkit_version, version_ok)
+
+# verify 拆分 (refactor/verify-pipeline): 纯逻辑下沉到 5 个子模块, 此处再导出
+# 保持 verify.X 调用面 / 白盒 patch 点不变。子模块内对有副作用的执行原语用
+# `import verify as _v` 在调用时取, 故 patch verify.<name> 仍然生效。
+from verify_preflight import BadPatternError, ConfigError, HIL_ORIGINS, PreflightError, _CONFIG_ATTESTATION, _attach_config_attestation, _fail_fast_on_bad_patterns, _record_config_attestation, _sha256_file, enforce_hil_origin, load_config  # noqa: E402,F401
+from verify_build import step_analyze, step_build  # noqa: E402
+from verify_backend import _finish_capture_timeout, step_flash  # noqa: E402
+from verify_judge import EVIDENCE_LEVELS, EVIDENCE_REAL, EVIDENCE_SIM, EVIDENCE_STATIC, _empty_capture_note, _evidence_level, _hardfault_trigger, cli_expectations, verify  # noqa: E402,F401
+from verify_report import _build_result_str, _output, _sanitize_text  # noqa: E402
 
 def _openocd_target() -> dict:
     """F-235: exe + cfg 随工程 toolchain 分流 (替代原 _openocd_exe)。
@@ -66,14 +82,13 @@ def _openocd_exe() -> str:
     return _openocd_target()["exe"]
 
 from runtime_common import now_iso, output_json  # noqa: E402  (F-041: doctor --json 复用共享层; F-157: now_iso 收编)
-from runtime_common import (OpenocdCfgError,  # noqa: E402  (WB-20260919-06: cfg 组装单一事实源; F-235: exe+cfg 一并由该解析器给出)
+from runtime_common import (OpenocdCfgError,  # noqa: E402,F401  (WB-20260919-06: cfg 组装单一事实源; F-235: exe+cfg 一并由该解析器给出)
                             resolve_openocd_target)
 from runtime_common import (esp_backend_mode as _esp_backend_mode)  # noqa: E402  (F-190/M-1: 三标记 OR 上收单一事实源, F-057 再导出形态——release G0.5 同源消费)
 from runtime_common import esp_backend_config_errors  # noqa: E402  (F-190/T3: GAP-F-19 混配 fail-fast 规则单一事实源)
 from openocd_runtime import reset_target  # noqa: E402  (F-041/F-129: 判定后复位; F-192/N-4: swd_probe 死名已删 — verify 主链零调用, G0.5 探测面归 release/doctor 直连 openocd_runtime)
-from openocd_run import ACTION_DONE_CMD, marker_present  # noqa: E402  (F-163: N-3 标记共享件)
+from openocd_run import ACTION_DONE_CMD, marker_present  # noqa: E402,F401  (F-163: N-3 标记共享件)
 import hw_lease  # noqa: E402  (F-145: flash+capture 段机器级设备锁)
-import junit_xml  # noqa: E402  (F-147: --junit-xml 报告, 生成逻辑在模块内)
 
 # F-147: --junit-xml 的输出路径, main() 设置; _output 是唯一出口汇点,
 # 报告在出口统一落盘 (含 preflight 拒绝的早退运行)。
@@ -102,66 +117,6 @@ FEEDBACK_DB = os.path.join(TOOLKIT_ROOT, "scripts", "feedback_db.py")
 
 # F-157: 本地 now_iso (UTC+8 硬编码) 删除, 收编 runtime_common 共享版
 # (astimezone 本地时区) — 时区口径变化见 CHANGELOG。
-
-
-def load_config(project_root: str) -> dict:
-    """加载工程级配置 (.workbench/config.json, 兜底 .embeddedskills)
-
-    JSON 损坏/非 UTF-8 抛 ConfigError (main() 捕获后友好退出, F-002)"""
-    for marker in (".workbench/config.json", ".embeddedskills/config.json"):
-        config_path = os.path.join(project_root, marker)
-        if os.path.isfile(config_path):
-            try:
-                with open(config_path, encoding="utf-8") as f:
-                    return json.load(f)
-            except (json.JSONDecodeError, UnicodeDecodeError) as e:
-                raise ConfigError(f"{config_path} 不可解析: {e}") from e
-    raise FileNotFoundError("工程内未找到 .workbench/config.json")
-
-
-# 本次运行依据的配置摘要 (装载时算一次, 出口处再算一次比对)。
-# 与 agentic-hil 的 config_in_force 同向: 只写路径没用——路径在整个工程
-# 生命周期里是常量, 而内容是变量; 报告要能回答"这次跑的是哪份配置,
-# 以及它在跑的过程中有没有被人改过"。
-_CONFIG_ATTESTATION: dict = {}
-
-
-def _sha256_file(path: str | None) -> str | None:
-    """文件字节摘要; 读不到返回 None (M-5.1: 薄封装 wb_common 共享实现)。"""
-    return sha256_file_or_none(path)
-
-
-def _record_config_attestation(project_root: str) -> None:
-    """记下本次装载的那份 config 的路径与摘要 (供出口处写进报告)。"""
-    _CONFIG_ATTESTATION.clear()
-    for marker in (".workbench/config.json", ".embeddedskills/config.json"):
-        config_path = os.path.join(project_root, marker)
-        if os.path.isfile(config_path):
-            _CONFIG_ATTESTATION.update({
-                "path": config_path,
-                "rel": marker.replace(os.sep, "/"),
-                "sha256": _sha256_file(config_path),
-            })
-            return
-
-
-def _attach_config_attestation(result: dict) -> None:
-    """出口处把配置摘要写进 result (所有退出路径共用 _output, 故挂在那里)。
-
-    `sha256` = 装载那一刻, `file_sha256` = 收尾那一刻, `diverged_from_file`
-    说明跑的过程中配置被改过。字段缺席而非 null: 没记到装载摘要就跑不到
-    这里, 缺席是有意义的。
-    """
-    loaded = _CONFIG_ATTESTATION.get("sha256")
-    if not loaded:
-        return
-    now = _sha256_file(_CONFIG_ATTESTATION.get("path"))
-    result.setdefault("config_attestation", {
-        "path": _CONFIG_ATTESTATION.get("rel", ".workbench/config.json"),
-        "sha256": loaded,
-        "file_sha256": now,
-        "diverged_from_file": now != loaded,
-    })
 
 
 def run_py(script: str, args: list[str], timeout: int = 120) -> dict:
@@ -205,125 +160,6 @@ def run_cmd(cmd: list[str], timeout: int = 60) -> dict:
         }
     except subprocess.TimeoutExpired:
         return {"status": "error", "message": f"command timed out after {timeout}s"}
-
-
-def step_build(config: dict, builder: str = "gcc",
-               rebuild: bool = False) -> dict:
-    """步骤 1: 编译 (按 config.json builder 字段切换后端: gcc | idf)"""
-    if rebuild and builder not in ("gcc", "idf"):
-        # F-174: idf 的 rebuild = fullclean + build (esp_runtime 内实现)
-        # 非 gcc/idf 后端不支持 --rebuild
-        return {"status": "error", "message": "--rebuild 仅支持 builder=gcc|idf"}
-    # F-174: ESP32 后端 — 路由到 esp_runtime (契约对齐 gcc_build 返回值)
-    if builder == "idf":
-        return esp_runtime.step_build_idf(config, rebuild=rebuild,
-                                          workspace=WORKSPACE)
-    if builder == "gcc":
-        gcc = config.get("gcc", {})
-        project = gcc.get("project", "gcc-pilot/Makefile")
-        target = gcc.get("target", "")
-        log_dir = gcc.get("log_dir", ".workbench/build")
-        # gcc/make 路径由 gcc_build 自行从 machine.json 解析
-        args = ["rebuild" if rebuild else "build", "--project", project,
-                "--target", target, "--log-dir", log_dir, "--json"]
-        return run_py(GCC_BUILD, args, timeout=300)
-
-    # Keil 桥已退役: 未知 builder 明确报错, 不回落失效的归档副本 (静默派发面收口)
-    return {"status": "error",
-            "message": f"未知构建后端 builder={builder!r} (支持 gcc | idf; Keil 桥已退役)"}
-
-
-def step_analyze(log_file: str, builder: str = "gcc",
-                 build_metrics: dict | None = None) -> dict:
-    """步骤 2: 编译日志诊断 (gcc/idf 后端自带 metrics, 跳过 ARMCC 知识库分析)"""
-    if builder in ("gcc", "idf"):
-        m = build_metrics or {}
-        return {"status": "ok",
-                "summary": {"errors": m.get("errors", 0),
-                            "warnings": m.get("warnings", 0),
-                            "matched": 0, "unmatched": 0}}
-    # Keil 桥已退役: 未知 builder 明确报错, 无 ARMCC 知识库分析路径
-    return {"status": "error",
-            "message": f"未知分析后端 builder={builder!r} (支持 gcc | idf; Keil 桥已退役)"}
-
-
-def step_flash(hex_file: str, config: dict | None = None) -> dict:
-    """步骤 3: 烧录 (flash.backend 派发: openocd[默认] | esptool[F-174])"""
-    if not hex_file:
-        # F-007: blink 退役后旧默认 obj/blink.hex 已移除; --no-build 无产物须明说
-        return {"status": "error",
-                "message": ("无可用 hex 产物 (--no-build 且 state.json 无 "
-                            "last_build.hex_file): 先完整构建一次")}
-    if not os.path.exists(os.path.join(WORKSPACE, hex_file)):
-        return {"status": "error", "message": f"hex file not found: {hex_file}"}
-
-    # F-174: ESP32 esptool 后端 — 地址表交给 idf.py flash (esp_runtime 内)
-    flash_cfg = (config or {}).get("flash", {}) or {}
-    if flash_cfg.get("backend", "openocd") == "esptool":
-        return esp_runtime.step_flash_esptool(
-            flash_cfg, workspace=WORKSPACE,
-            idf_cfg=(config or {}).get("idf", {}) or {})
-
-    hex_abs = os.path.join(WORKSPACE, hex_file)
-    try:
-        oc_target = _openocd_target()
-    except OpenocdCfgError as e:
-        return {"status": "error", "message": str(e)}
-    cmd = [oc_target["exe"]]
-    for c in oc_target["cfg_list"]:
-        cmd.extend(["-f", c])
-    cmd.extend([
-        # F-163 (L-4): program 串拆序 — verify 不带 reset, 串尾 echo 构造性标记
-        # 先于 exit (exit 截胡时标记 echo 不会在场, 这正是"脚本没跑完"的构造性
-        # 证据方向); reset 由主流程 post_reset (F-129) 与 capture 会话各自的
-        # reset halt 起点负责, 真机复验结论回填见 CHANGELOG F-163
-        "-c", f"program {{{hex_abs}}} verify",
-        "-c", ACTION_DONE_CMD,
-        "-c", "exit",
-    ])
-    result = run_cmd(cmd, timeout=30)
-    if result["status"] == "ok" and not marker_present(
-            result.get("stdout", "") + result.get("stderr", "")):
-        # F-163 (N-3): exit 0 但串尾标记缺席 = OpenOCD 提前退出, 脚本没跑完 —
-        # 不许按成功入账 (构造性证据优先于退出码)
-        return {"status": "error",
-                "message": ("action_incomplete: 构造性标记缺席 — OpenOCD exit 0 "
-                            "但 program 串未跑完 (串尾 echo 未出现), 拒绝按成功入账")}
-    return result
-
-
-class ConfigError(ValueError):
-    """工程配置非法 (.workbench/config.json JSON 损坏 / 非 UTF-8)。
-    与 M1 的 ExpectationError 同款前置拦截: 损坏文件报友好错误而非裸 traceback"""
-
-
-# F-046: HIL 任务 (flash / capture) 入口来源白名单 (2026-09-02 方案四-1)
-#   manual    = 开发者手动 CLI 调起 (默认, 兼容现有 VS Code verify 任务)
-#   schedule  = 定时任务 / cron 拉起 (release 门禁脚本会用)
-#   dispatch  = 事件触发 / Harness 派发 (AI 工作流注入 origin=dispatch)
-# 白名单外值一律 ValueError: 防止上游 typo 静默回落 manual, 绕过审计
-HIL_ORIGINS = ("manual", "schedule", "dispatch")
-
-
-def enforce_hil_origin(origin: str, require_schedule_origin: bool) -> tuple[bool, str]:
-    """F-046 守卫: HIL 步骤 (flash / capture) 是否放行.
-
-    Args:
-        origin: 任务来源, 必须在 HIL_ORIGINS 白名单内, 否则抛 ValueError
-        require_schedule_origin: --require-schedule-origin 旗标, 开启时拒绝 manual
-
-    Returns:
-        (allowed, reason): allowed=False 时 reason 给用户看的提示文本
-    """
-    if origin not in HIL_ORIGINS:
-        raise ValueError(
-            f"task_origin 非法: {origin!r}, 须为 {HIL_ORIGINS} 之一")
-    if require_schedule_origin and origin == "manual":
-        return False, (
-            "HIL 任务 (flash/capture) 拒绝 manual 触发: "
-            "请通过 schedule (CI/release 门禁) 或 dispatch (Harness 派发) 拉起, "
-            "或去掉 --require-schedule-origin 旗标")
-    return True, ""
 
 
 # 台账写失败留痕 (2026-11-18): 台账本身不改判定, 但一次"硬件动作已发生、账却没落"
@@ -423,38 +259,6 @@ def hardfault_budget_s() -> int:
     return 186   # 兜底副本: 3×60s + 2×3s, 与 hardfault.py 同口径
 
 
-def _hardfault_trigger(captured_text, capture_empty, flash_ran):
-    """F-115 (B1): HardFault 诊断触发路径归因 (spec rtt-hardfault §3.2)。
-
-    "marker"        = C 级 handler 显式标记在场 (主路径; 判定只查文本,
-                      semihosting/RTT 后端无关——RTT 工程回填 handler 即走此路);
-    "empty_fallback"= 本次确实烧录但捕获全空 (真兜底, 归因以层 2 诊断为准);
-    None            = 不触发 (--no-build/--no-flash 空输出是预期,
-                      08-12 误触发回归 hf_20260812_100345 守卫)。
-    同帧病态输入 (标记在但行数 0) 归因取 marker——携带信息更强。"""
-    if "HARDFAULT" in captured_text:
-        return "marker"
-    if capture_empty and flash_ran:
-        return "empty_fallback"
-    return None
-
-
-# F-190/M-1: _esp_backend_mode 本体上收 runtime_common (单一事实源),
-# 上方 import 再导出保持 verify._esp_backend_mode 调用面不变 (F-057 形态)——
-# release.py G0.5 闸消费同一原件, 两份 OR 逻辑副本被 T2SingleSourceTests 钉死。
-
-
-def _empty_capture_note(config) -> str:
-    """F-188/N-3: capture 空兜底提示语按后端分流 (manifest/legacy 共用)。
-
-    STM32 原文案逐字节不变; ESP 侧 HardFault 是 Cortex-M 概念, 空捕获归因
-    串口/波特率/复位窗 (F-174/I-1 注释口径), 提示不出现 HardFault 字样。"""
-    if _esp_backend_mode(config):
-        return ("程序无输出（ESP 后端: 排查串口连接、波特率与复位窗"
-                "是否覆盖启动输出）: ")
-    return "程序无输出（无 HardFault 迹象）: "
-
-
 def _step_durations_from(result: dict) -> tuple[list, dict]:
     """F-050 时长画像样本组装 (F-085 提取为共享 helper)。
 
@@ -498,99 +302,6 @@ def _record_checkpoint_early_exit(result: dict, args) -> None:
         step_durations=step_durations,
         gate_run=getattr(args, "gate_run", False),
     )
-
-
-def cli_expectations(expect, expect_patterns, require_tgl):
-    """legacy CLI/config 叠加断言 → 合成保留 ID 行 (spec §5.3), 保证
-    --json 门禁证据完整。清单模式下 config expect* 不参与, 仅显式 CLI 断言叠加。"""
-    items = []
-    for i, t in enumerate(expect or []):
-        items.append({"id": f"CLI-TEXT-{i:02d}", "texts": [t]})
-    for i, p in enumerate(expect_patterns or []):
-        items.append({"id": f"CLI-PAT-{i:02d}", "patterns": [p]})
-    if require_tgl:
-        items.append({"id": "CLI-REQUIRE-TGL", "patterns": [r"TGL \d+"]})
-    return items
-
-
-def verify(output: str, expect: list[str], description: str = "", expect_patterns: list[str] = None) -> dict:
-    """步骤 5: AI 验证 (机器预处理 + 留给 Claude 最终判断)
-
-    expect: 子串匹配列表; expect_patterns: 正则匹配列表 (需至少命中 1 次,
-    如 ["TGL \\\\d+"] — 2026-08-16 review M1: 破坏 toggle 行为但不影响 init 的
-    回归此前静默 PASS, 门禁必须能断言功能级事件)
-    """
-    if not expect and not expect_patterns:
-        # 空契约不能靠"没有缺失项"得到 ok — 那是任意输出都 PASS 的
-        # vacuous truth。CLI 侧另有烧录前前置拦截, 这里兜住直接 API 调用。
-        return {
-            "status": "fail",
-            "all_expected_found": False,
-            "matched": [],
-            "missing": ["<no assertions configured>"],
-            "missing_patterns": [],
-            "description": description,
-            "needs_ai_judgement": True,
-        }
-    matched = []
-    missing = []
-    for pattern in expect:
-        if pattern in output:
-            matched.append(pattern)
-        else:
-            missing.append(pattern)
-
-    pat_matched = []
-    pat_missing = []
-    for pattern in (expect_patterns or []):
-        if re.search(pattern, output):
-            pat_matched.append(pattern)
-        else:
-            pat_missing.append(pattern)
-
-    all_found = len(missing) == 0 and len(pat_missing) == 0
-    return {
-        "status": "ok" if all_found else "fail",
-        "all_expected_found": all_found,
-        "matched": matched,
-        "missing": missing,
-        "missing_patterns": pat_missing,
-        "description": description,
-        "needs_ai_judgement": True  # Claude 做最终判断
-    }
-
-
-def _finish_capture_timeout(proc, result: dict, capture_timeout: int,
-                            max_retries: int, as_json: bool, lease=None,
-                            method: str = "semihosting",
-                            tool: str = "OpenOCD"):
-    """F-003: OpenOCD 卡死超时 — 回收部分输出并诚实判 capture_failed。
-
-    旧行为丢弃已收输出并按 capture ok(lines=0) 入账, 把"采集工具超时"
-    伪装成"程序无输出"归因。正常路径 OpenOCD 必然经 sleep+halt+shutdown
-    退出, 超时只发生在工具自身卡死 — 输出不可信但部分留证仍有价值。
-    待真机终判: 修复前后需各跑一次真机确认归因链。
-    F-150: method/tool 参数化 — sim 后端 (qemu) 复用同一收尸/归因出口。"""
-    proc.kill()
-    try:
-        stdout, stderr = proc.communicate(timeout=5)
-    except Exception:
-        stdout, stderr = "", ""
-    partial = _filter_capture_lines((stdout or "") + (stderr or ""))
-    result["steps"]["capture"] = {
-        "status": "error", "method": method,
-        "timeout_sec": capture_timeout,
-        "lines": len(partial),
-        "partial_output": _sanitize_text("\n".join(partial))[:2000],
-        "error": (f"{tool} 未在 {capture_timeout + 30}s 内退出 — 采集超时"
-                  "是工具故障, 非'程序无输出' (F-003)"),
-    }
-    result["status"] = "capture_failed"
-    result["error"] = "capture 超时: OpenOCD 卡死, 部分输出已存失败现场"
-    _release_hw_lease(lease)   # F-131: 超时出口也必须放掉硬件租约
-    _save_failure_context(result, max_retries, capture_text="\n".join(partial), workspace=WORKSPACE)
-    _output(result, as_json)
-    sys.exit(1)
 
 
 def _parse_args(argv=None):
@@ -679,78 +390,6 @@ def _run_doctor(args) -> None:
         _print_doctor(report)
     if getattr(args, "strict", False) and strict_exit_code(report):
         sys.exit(1)
-
-
-class BadPatternError(Exception):
-    """F-217: 期望正则非法。抛异常而非自行sys.exit, 交信封统一出口。
-
-    F-216 审查 C-2: 旧实现末句直接 `sys.exit(1)`, 不经 _fail_with_envelope
-    /_output —— `--json` 消费方拿到 **0 字节 stdout**, JUnit 也不落盘。
-    `SystemExit` 被 main() 的 `except SystemExit: raise` 显式放行, 信封
-    结构上够不着它。这正是本单要消灭的"最该报错时机器可读性归零"。
-    """
-
-
-class PreflightError(SystemExit):
-    """H-2: 预检/门禁拒绝, 走 _output 唯一出口 (含 --json 与 --junit-xml)。
-
-    继承 `SystemExit` 是刻意的: 既保留既有调用方/测试对 `SystemExit` 的
-    预期与退出码语义 (exit_code 落到 .code), 又让 main() 能在 `except
-    SystemExit: raise` 之前拦下它、补出结构化 JSON / JUnit —— 旧实现
-    直接 `print(stderr)+sys.exit`, `--json` 下 stdout 零字节、JUnit 不落盘。
-    """
-
-    def __init__(self, status, message, exit_code=1, details=None):
-        super().__init__(exit_code)
-        self.status = status
-        self.message = message
-        self.exit_code = exit_code
-        self.details = list(details or [])
-
-
-def _fail_fast_on_bad_patterns(config):
-    """F-216/F-217: 编译期校验期望正则, 非法即烧录前拦下。
-
-    三号复审转述的 A1-③: 旧实现把 re.search 放在判定阶段, 非法正则要等
-    构建+烧录+采集全跑完才抛 re.error——白烧一次板子。此处与 GAP-F-19 同处
-    _prepare_context (烧录前)。
-
-    **来源只两条, 且刻意不重复实现 manifest 侧判据**:
-      · legacy config.verify.expect_patterns (F-104 迁移后已整体失效, 但
-        配置里留个坏正则本身就是配置错误, 故仍校验)
-      · manifest expectations.json —— **不手写解析**, 直接复用
-        load_expectations()。它已含 E5 正则预编译判据
-        (expectations.py:117, 注释明写"惰性编译会把非法正则拖到烧录后")。
-        F-216 曾在这里手写一份拷贝并读错键名 (`items` 而非真实 schema 的
-        `expectations`), 造出一条永不生效的假防线 (审查 C-1)。
-
-    **CLI 不在此列**: F-216 曾声称覆盖 `--expect-pattern`, 但该参数在
-    argparse 里根本不存在 (审查 H-1), 是条死分支。
-    """
-    bad = []
-
-    def check(patterns, where):
-        for p in (patterns or []):
-            try:
-                re.compile(p)
-            except (re.error, TypeError) as e:   # F-217 M-3: 非字符串抛 TypeError
-                bad.append(f"{where}: {p!r} — {e}")
-
-    verify_cfg = (config.get("verify") or {})
-    check(verify_cfg.get("expect_patterns"), "config.verify.expect_patterns")
-
-    # manifest: 复用既有单一事实源, 不手写解析 (F-217 C-1)
-    try:
-        load_expectations(WORKSPACE)
-    except ExpectationError as e:
-        bad.append(f"expectations.json: {e}")
-    except Exception as e:                        # 损坏等非预期形态也不放过
-        bad.append(f"expectations.json 不可读: {type(e).__name__}: {e}")
-
-    if bad:
-        raise BadPatternError(
-            "期望正则非法 (烧录前拦截, 不白跑一轮硬件):\n  - "
-            + "\n  - ".join(bad))
 
 
 def _prepare_context(args):
@@ -1743,181 +1382,6 @@ def _log_feedback_event(result: dict, gate_run: bool) -> dict:
     except Exception as e:
         state["error"] = f"{type(e).__name__}: {e}"
     return state
-
-
-def _build_result_str(result: dict) -> str:
-    """从 result 中提取构建结果字符串"""
-    build_s = result.get("steps", {}).get("build", {})
-    if build_s.get("status") == "skipped":
-        return "skipped"
-    errors = build_s.get("errors", "?")
-    warnings = build_s.get("warnings", "?")
-    return f"{errors}e{warnings}w"
-
-
-def _sanitize_text(text: str) -> str:
-    """过滤控制字符和无效 Unicode，避免 JSON 编码错误"""
-    return ''.join(c for c in text if c.isprintable() or c in '\n\r\t')
-
-
-# ── 证据分级 (F-128 A-1; F-146 T2 retro-fit 对齐 AEL 命名) ─────────────────
-# 借鉴 agentic-embedded-lab 的 claim + fidelity 概念: "仿真通过永不升级为
-# 硬件等价声明"。顶层 evidence 字段让消费方机检区分证据等级; 发布门禁
-# (release.py G2) 与事后审计 (release_audit.py R8) 据此拒绝非真机证据入档。
-# F-146 迁移 (一次性切换, 不留别名, 仓内无外部消费方):
-#   real-hardware → hardware_validated, simulator → simulation_validated;
-#   第四档 production_approved 不由 verify 产出 — 是 release_audit --approve
-#   在发布后对 hardware_validated 记录的人工批准回填 (见 release_audit)。
-EVIDENCE_REAL = "hardware_validated"    # capture 后端 rtt/semihosting/uart 实跑
-EVIDENCE_SIM = "simulation_validated"   # sim 后端 (仿真器加载执行, 无真机在场)
-EVIDENCE_STATIC = "static"              # 仅构建/lint, 或 capture 未跑成 — 无运行时证据
-EVIDENCE_LEVELS = (EVIDENCE_STATIC, EVIDENCE_SIM, EVIDENCE_REAL,
-                   "production_approved")
-_METHOD_EVIDENCE = {
-    "rtt": EVIDENCE_REAL,
-    "semihosting": EVIDENCE_REAL,
-    # F-178 (WB-20260920-04, H-4): F-174 三后端合入时漏同步本表 ——
-    # esp_runtime.py 的 uart 采集是真机后端 (pyserial 定时窗 + 复位),
-    # 缺键会让 ESP32 全绿 run 落 evidence=static, G2 证据门拒收发版。
-    "uart": EVIDENCE_REAL,
-    "sim": EVIDENCE_SIM,   # C-1 capture_sim.py 落地即生效, 本表无需再改
-}
-
-
-def _evidence_level(result: dict) -> str:
-    """从 result.steps.capture 推导本次运行的证据等级 (三档)。
-
-    判据 = capture 步骤实际使用的后端; capture 未跑成 (build/flash 失败
-    早退、capture_failed) 一律 static — 没采到运行时输出就是静态证据,
-    不给"差一点就是真机"的模糊地带。判定 verdict 与证据等级正交:
-    FAIL 也是真机证据, PASS 也可能是静态证据。"""
-    cap = (result.get("steps") or {}).get("capture") or {}
-    if cap.get("status") == "ok":
-        return _METHOD_EVIDENCE.get(cap.get("method"), EVIDENCE_STATIC)
-    return EVIDENCE_STATIC
-
-
-def _output(result: dict, as_json: bool):
-    # F-128: evidence 统一在唯一出口落字段 — main() 的失败早退 (build/
-    # flash/capture 失败) 也汇到这里, 消费方无需对任何 status 特判缺键
-    result["evidence"] = _evidence_level(result)
-    _attach_config_attestation(result)
-    _attach_audit_status(result)
-    # F-147: JUnit 报告旁路 — 写失败不炸主流程, 记 junit_xml_error 拉低退出码
-    if _JUNIT_OUT:
-        jr = junit_xml.write_junit_report(result, _JUNIT_OUT, workspace=WORKSPACE)
-        if not jr.get("ok"):
-            result["junit_xml_error"] = jr.get("error", "junit write failed")
-    if as_json:
-        # Force UTF-8 stdout for JSON output (Windows console uses GBK by default)
-        try:
-            sys.stdout.reconfigure(encoding='utf-8')
-        except Exception:
-            pass
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-    else:
-        # 人类可读输出
-        steps = result.get("steps", {})
-        print("=" * 60)
-        print("  闭环验证报告")
-        print("=" * 60)
-
-        # F-216: 内部错误 (信封兜住的未捕获异常) 没有 steps 结构, 逐段打 "?"
-        # 会让人误读成"各步骤状态未知", 而非"这里炸了"。单独呈现。
-        if result.get("error_type"):
-            print("\n  内部错误 (未经预期路径的异常已被信封捕获):")
-            print(f"    类型: {result['error_type']}")
-            print(f"    信息: {result.get('error', '?')}")
-            # F-217 M-1: 现场没落盘时不得照着不存在的路径说"现场在…"
-            if result.get("failure_context_path"):
-                print(f"    现场: {result['failure_context_path']}"
-                      f"{' (含完整 traceback)' if result.get('traceback') else ''}")
-            else:
-                print(f"    现场: 写入失败 (期望路径 "
-                      f"{result.get('failure_context_expected_path', '?')})"
-                      f" —— 下方 traceback 是唯一现场")
-            print("\n  这是工具链缺陷或配置问题, 不是被测工程的问题。")
-            tb = result.get("traceback")
-            if tb:
-                print("\n--- traceback ---")
-                print(tb.rstrip())
-            print("\n" + "=" * 60)
-            print("  Verdict: INTERNAL ERROR")
-            print("=" * 60)
-            return
-
-        if result.get("preflight"):
-            print("\n  预检/门禁拒绝:")
-            print(f"    状态: {result.get('status')}")
-            print(f"    原因: {result.get('error', '?')}")
-            for _d in result.get("details") or []:
-                if _d:
-                    print(f"      - {_d}")
-            print("\n" + "=" * 60)
-            print(f"  Verdict: {str(result.get('status', '')).upper()}")
-            print("=" * 60)
-            return
-
-        pcl_s = steps.get("physical_checklist", {})
-        if pcl_s.get("status") == "ok":
-            print(f"\n[0] Physical: OK       attested {pcl_s.get('attested_at', '?')}"
-                  f" by {pcl_s.get('by', '?')}  items={pcl_s.get('items', '?')}")
-        elif pcl_s.get("status") == "skipped":
-            print(f"\n[0] Physical: SKIPPED  ({pcl_s.get('reason', '')})")
-
-        build_s = steps.get("build", {})
-        print(f"\n[1] Build:    {build_s.get('status', '?').upper()}"
-              f"  errors={build_s.get('errors','?')}  warnings={build_s.get('warnings','?')}")
-
-        analyze_s = steps.get("analyze", {})
-        if analyze_s.get("status") != "skipped":
-            print(f"[2] Analyze:  {analyze_s.get('status', '?').upper()}"
-                  f"  matched={analyze_s.get('matched','?')}/{analyze_s.get('matched',0)+analyze_s.get('unmatched',0)}")
-
-        flash_s = steps.get("flash", {})
-        print(f"[3] Flash:    {flash_s.get('status', '?').upper()}")
-
-        capture_s = steps.get("capture", {})
-        print(f"[4] Capture:  {capture_s.get('status', '?').upper()}"
-              f"  lines={capture_s.get('lines','?')}  method={capture_s.get('method','?')}")
-        if capture_s.get("warning"):
-            print(f"    >>> {capture_s['warning']}")
-
-        pg_s = steps.get("physical_gate", {})
-        if pg_s.get("status") != "skipped":
-            pg_info = (f"  measured={pg_s.get('measured_toggles_per_sec','?')} toggles/s"
-                       f" (expected {pg_s.get('expected_toggles_per_sec','?')}"
-                       f" ±{pg_s.get('tolerance',0)*100:.0f}%)")
-            print(f"[4c] Physical: {pg_s.get('status','?').upper()}{pg_info}")
-
-        verify_s = steps.get("verify", {})
-        mode_tag = "  mode=manifest" if verify_s.get("results") is not None else ""
-        print(f"[5] Verify:   {verify_s.get('status', '?').upper()}{mode_tag}")
-        if verify_s.get("matched"):
-            print(f"    Found:     {verify_s['matched']}")
-        if verify_s.get("missing"):
-            print(f"    Missing:   {verify_s['missing']}")
-        for r in verify_s.get("results") or []:
-            label = {"pass": "[PASS]", "xfail": "[XFAIL]", "xpass": "[XPASS]",
-                     "fail": "[FAIL]"}.get(r["status"], "[????]")
-            extra = f"  ({r['detail']})" if r.get("detail") else ""
-            print(f"    {label} {r['id']}{extra}")
-        if verify_s.get("xpass_ids"):
-            print(f"    >>> XPASS 落地信号: {', '.join(verify_s['xpass_ids'])}"
-                  " - 请翻转对应 xfail 后重跑 <<<")
-
-        captured = result.get("captured_output", "")
-        if captured:
-            print(f"\n--- Captured Output ({len(captured)} chars) ---")
-            print(captured[:500])
-            if len(captured) > 500:
-                print(f"... ({len(captured) - 500} more chars)")
-
-        print(f"\n{'=' * 60}")
-        verdict = "PASS" if result["status"] == "ok" else "FAIL"
-        print(f"  Verdict: {verdict}")
-        print(f"  Elapsed: {result.get('elapsed_sec', '?')}s")
-        print("=" * 60)
 
 
 if __name__ == "__main__":
