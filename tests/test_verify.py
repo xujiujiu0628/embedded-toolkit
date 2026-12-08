@@ -3,15 +3,15 @@ r"""F-244: verify.py 的脚本执行封装 / 构建分析步骤 / 信封与预�
 ## 覆盖对象
 
 `scripts/verify.py` 此前 84% 覆盖（2026-11-02 实测）：`run_py` 的四态
-（成功/无输出/超时/坏 JSON）、`step_build`/`step_analyze` 的 keil 桥分支、
-`cli_expectations`、`_release_hw_lease`、`_fail_fast_on_bad_patterns`、
+（成功/无输出/超时/坏 JSON）、`step_build`/`step_analyze` 的 gcc/idf 派发与
+未知后端报错、`cli_expectations`、`_release_hw_lease`、`_fail_fast_on_bad_patterns`、
 `_run_doctor` 的 strict 出口、`_fail_with_envelope` 与 `_prepare_context` 的
 三条早退未执行。
 
 ## 夹具
 
 `subprocess` 用直接赋值替身（避免 test_stub_ratchet 的 B 式判据）；
-`_keil_bridge_paths` / `run_py` / `doctor_report` 等模块引用替换；不接硬件。
+`run_py` / `doctor_report` 等模块引用替换；不接硬件。
 """
 
 
@@ -89,20 +89,11 @@ class StepBuildTests(unittest.TestCase):
         self.assertEqual(calls[0][0], "gcc_build.py")
         self.assertEqual(calls[0][2], 300)
 
-    def test_keil_build_path(self):
-        calls = []
-
-        def _run_py(script, args, timeout=120):
-            calls.append((script, args, timeout))
-            return {"status": "ok"}
-
-        with mock.patch.object(verify, "run_py", side_effect=_run_py), \
-                mock.patch.object(verify, "_keil_bridge_paths",
-                                  return_value=("keil_build.py", "keil_analyze.py")):
-            result = verify.step_build({"keil": {"project": "b.uvprojx"}}, builder="keil")
-        self.assertEqual(result["status"], "ok")
-        self.assertEqual(calls[0][0], "keil_build.py")
-        self.assertIn("b.uvprojx", calls[0][1])
+    def test_unknown_builder_errors(self):
+        # Keil 桥退役后: 未知 builder 明确报错 (不再回落失效的归档副本)
+        result = verify.step_build({}, builder="mcu-x")
+        self.assertEqual(result["status"], "error")
+        self.assertIn("未知构建后端", result["message"])
 
 
 class StepAnalyzeTests(unittest.TestCase):
@@ -112,13 +103,10 @@ class StepAnalyzeTests(unittest.TestCase):
         self.assertEqual(result["summary"]["errors"], 1)
         self.assertEqual(result["summary"]["warnings"], 2)
 
-    def test_keil_uses_analyze_bridge(self):
-        with mock.patch.object(verify, "_keil_bridge_paths",
-                               return_value=("kb.py", "analyze.py")), \
-                mock.patch.object(verify, "run_py", return_value={"status": "ok"}) as spy:
-            result = verify.step_analyze("log", builder="keil")
-        self.assertEqual(result["status"], "ok")
-        self.assertEqual(spy.call_args[0][0], "analyze.py")
+    def test_unknown_analyze_builder_errors(self):
+        result = verify.step_analyze("log", builder="mcu-x")
+        self.assertEqual(result["status"], "error")
+        self.assertIn("未知分析后端", result["message"])
 
 
 class CliExpectationsTests(unittest.TestCase):
@@ -275,7 +263,7 @@ class PrepareContextTests(unittest.TestCase):
 # ## 覆盖对象
 # 
 # `scripts/verify.py` 此前 88% 覆盖（2026-11-02 实测）：`step_build` 的
-# rebuild+keil 拒绝与 idf 派发、`step_flash` 的 esptool 派发与 openocd
+# rebuild 拒绝与 idf 派发、`step_flash` 的 esptool 派发与 openocd
 # 目标解析失败、`_record_checkpoint_early_exit`、`_fail_fast_on_bad_patterns`
 # 的非 ExpectationError 分支、`main` 的 doctor 分支、`_fail_with_envelope`
 # 的现场写盘成功/失败两条路径。
@@ -285,8 +273,8 @@ class PrepareContextTests(unittest.TestCase):
 # 模块引用替换 + 临时工程；不接硬件。
 
 class StepBuildDispatchTests(unittest.TestCase):
-    def test_rebuild_rejected_for_keil(self):
-        result = verify.step_build({}, builder="keil", rebuild=True)
+    def test_rebuild_rejected_for_non_gcc_idf(self):
+        result = verify.step_build({}, builder="mcu-x", rebuild=True)
         self.assertEqual(result["status"], "error")
         self.assertIn("--rebuild", result["message"])
 

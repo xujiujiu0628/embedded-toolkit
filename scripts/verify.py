@@ -10,19 +10,16 @@ r"""
     python verify.py --json                 # JSON 输出 (供 Claude 判断)
 
 流程:
-    1. Build   → gcc_build.py (默认 builder=gcc; idf → esp_runtime, F-174; 显式配 "keil" 时唤起 archive 退役桥)
-    2. Analyze → gcc 路径直传 build metrics; keil 路径走 archive 唤起的 keil_analyze 知识库 (有 error 则终止)
+    1. Build   → gcc_build.py (默认 builder=gcc; idf → esp_runtime, F-174)
+    2. Analyze → gcc/idf 路径直传 build metrics (无 ARMCC 知识库分析路径)
     3. Flash   → OpenOCD program (默认) | esptool (flash.backend=esptool, F-174)
     4. Capture → verify.py 内置双路: semihosting 内联会话 (默认) | rtt (capture.backend) | uart (F-174, ESP32)
     4c. Physical → OpenOCD ODR 轮询 GPIO 翻转频率 (物理层门控, 默认 skipped)
     5. Output  → 结构化 JSON 结果, Claude 对比期望判断 ✅/❌
 
-Keil 退役区 (2026-09-05 F-067b): scripts/legacy/keil/ + data/keil-error-db.json
-+ scripts/error_db_grow.py + config/keil.json 已从仓内拆出, 物理副本位于
-<D-claude-root>\\archive\\embedded-toolkit-keil-legacy-20260905\\ (用户主目录
-+ archive 分类下, 见工作区顶层 README.md 维护约定). builder="keil" 路径
-启动时检测 EMBEDDED_TOOLKIT_KEIL_ARCHIVE 环境变量, 未设时回退到上述默认
-archive 路径, 唤起 keil_build / keil_analyze 需手动 cp 副本到仓内。
+注: Keil 构建链已于 2026-09-05 (F-067b) 从本仓退役, 其后 archive 退役桥
+(keil_build / keil_analyze) 整体移除; 现行只支持 builder=gcc | idf,
+其它取值在 step_build 明确报错 (不再回落失效的归档副本)。
 """
 
 import argparse
@@ -101,41 +98,7 @@ import esp_runtime  # noqa: E402  (F-174: builder=idf / flash=esptool / capture=
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 GCC_BUILD = os.path.join(TOOLKIT_ROOT, "scripts", "gcc_build.py")         # 默认后端 (builder=gcc)
-# Keil 退役桥 (2026-09-05 F-067b 拆 archive): 仓内不再保留 keil_*.py,
-# 启动时按 env / 默认 archive 路径定位; 不在则明确报错指向 archive README.
-# 唤起流程: 把 archive/scripts_legacy_keil/keil_*.py 拷回 <TOOLKIT>/scripts/legacy/keil/
-# + archive/keil-error-db.json 拷回 <TOOLKIT>/data/, 然后 builder="keil" 即可.
-DEFAULT_KEIL_ARCHIVE = r"<d-claude-root>\archive\embedded-toolkit-keil-legacy-20260905"
-KEIL_BRIDGE_DIR = os.environ.get(
-    "EMBEDDED_TOOLKIT_KEIL_ARCHIVE", DEFAULT_KEIL_ARCHIVE)
 FEEDBACK_DB = os.path.join(TOOLKIT_ROOT, "scripts", "feedback_db.py")
-
-
-def _keil_bridge_paths():
-    r"""解析 Keil 退役桥路径; 启动时检测, 不在则 FileNotFoundError 指向 archive。
-
-    返回 (keil_build, keil_analyze) 两个脚本绝对路径。
-
-    2026-09-05 F-069a: 错误信息加引导 (L-2 fresh-checker 反馈)
-    — `<d-claude-root>` 是路径占位符, 用户需替换为本机用户主目录盘符
-    (默认 <d-claude-root> 即 D 盘, 详见 archive README 的「唤起本 archive 前必读」段)。
-    """
-    if not os.path.isdir(KEIL_BRIDGE_DIR):
-        raise FileNotFoundError(
-            f"Keil 退役桥不在 {KEIL_BRIDGE_DIR} (env=EMBEDDED_TOOLKIT_KEIL_ARCHIVE 或"
-            f" 默认 archive 路径)。\n"
-            f"⚠ 提示: 路径中 `<d-claude-root>` 是占位符, 请替换为本机用户主目录"
-            f"盘符 (例如 <d-claude-root> 即本仓用户主目录, 默认 D 盘)。\n"
-            f"按需唤起步骤见该目录 README.md 的「唤起本 archive 前必读」段, 或"
-            f"从 <d-claude-root>\\archive\\embedded-toolkit-keil-legacy-20260905\\ "
-            f"物理副本拷回。")
-    build = os.path.join(KEIL_BRIDGE_DIR, "scripts_legacy_keil", "keil_build.py")
-    analyze = os.path.join(KEIL_BRIDGE_DIR, "scripts_legacy_keil", "keil_analyze.py")
-    if not (os.path.isfile(build) and os.path.isfile(analyze)):
-        raise FileNotFoundError(
-            f"Keil 退役桥目录存在但脚本缺失: {build} / {analyze}。"
-            f"请核对 archive 副本完整性。")
-    return build, analyze
 
 # F-157: 本地 now_iso (UTC+8 硬编码) 删除, 收编 runtime_common 共享版
 # (astimezone 本地时区) — 时区口径变化见 CHANGELOG。
@@ -246,10 +209,10 @@ def run_cmd(cmd: list[str], timeout: int = 60) -> dict:
 
 def step_build(config: dict, builder: str = "gcc",
                rebuild: bool = False) -> dict:
-    """步骤 1: 编译 (按 config.json builder 字段切换后端: gcc | keil[legacy])"""
+    """步骤 1: 编译 (按 config.json builder 字段切换后端: gcc | idf)"""
     if rebuild and builder not in ("gcc", "idf"):
-        # YAGNI: keil 后端不接 --rebuild (blink legacy 不用该旗标)
         # F-174: idf 的 rebuild = fullclean + build (esp_runtime 内实现)
+        # 非 gcc/idf 后端不支持 --rebuild
         return {"status": "error", "message": "--rebuild 仅支持 builder=gcc|idf"}
     # F-174: ESP32 后端 — 路由到 esp_runtime (契约对齐 gcc_build 返回值)
     if builder == "idf":
@@ -265,17 +228,9 @@ def step_build(config: dict, builder: str = "gcc",
                 "--target", target, "--log-dir", log_dir, "--json"]
         return run_py(GCC_BUILD, args, timeout=300)
 
-    keil = config.get("keil", {})
-    project = keil.get("project", "blink.uvprojx")
-    target = keil.get("target", "STM32F103C8_Blink")
-    log_dir = keil.get("log_dir", ".workbench/build")
-
-    # uv4 由 keil_build 自行从 machine.json 解析 (机器路径只允许存在于 machine.json;
-    # 2026-09-05 F-067b: keil_build 来自 archive 退役桥, 不在仓内)
-    keil_build, _ = _keil_bridge_paths()
-    args = ["build", "--project", project,
-            "--target", target, "--log-dir", log_dir, "--json"]
-    return run_py(keil_build, args, timeout=120)
+    # Keil 桥已退役: 未知 builder 明确报错, 不回落失效的归档副本 (静默派发面收口)
+    return {"status": "error",
+            "message": f"未知构建后端 builder={builder!r} (支持 gcc | idf; Keil 桥已退役)"}
 
 
 def step_analyze(log_file: str, builder: str = "gcc",
@@ -287,9 +242,9 @@ def step_analyze(log_file: str, builder: str = "gcc",
                 "summary": {"errors": m.get("errors", 0),
                             "warnings": m.get("warnings", 0),
                             "matched": 0, "unmatched": 0}}
-    # 2026-09-05 F-067b: keil_analyze 来自 archive 退役桥, 不在仓内
-    _, keil_analyze = _keil_bridge_paths()
-    return run_py(keil_analyze, [log_file, "--json"], timeout=30)
+    # Keil 桥已退役: 未知 builder 明确报错, 无 ARMCC 知识库分析路径
+    return {"status": "error",
+            "message": f"未知分析后端 builder={builder!r} (支持 gcc | idf; Keil 桥已退役)"}
 
 
 def step_flash(hex_file: str, config: dict | None = None) -> dict:
@@ -836,7 +791,7 @@ def _prepare_context(args):
             "preflight_failed",
             "ESP 后端配置混配 (GAP-F-19 fail-fast): 检出 ESP 标记但三键不齐/非法",
             details=problems)
-    builder = config.get("builder", "gcc")   # 构建后端 (gcc | keil[legacy], 2026-08-28 默认翻转为 gcc)
+    builder = config.get("builder", "gcc")   # 构建后端 (gcc | idf, 2026-08-28 默认翻转为 gcc)
 
     # legacy 模式没有非空断言时, 任意捕获输出都会 vacuous PASS。构建/烧录前
     # 拒绝, 避免先花硬件时间再得到一个无信息量的绿。
@@ -1177,7 +1132,7 @@ def _run_build_step(args, config, builder, result, max_retries, retry_delay):
         }
 
         # ---- Step 2: Analyze ----
-        # F-008: 复用 build 循环内已算出的 analyze (keil 后端曾双跑 keil_analyze, 历史);
+        # F-008: 复用 build 循环内已算出的 analyze (原先某些后端曾双跑分析, 历史);
         # 循环正常 break 时 analyze 必已赋值, None 仅在异常组合下出现
         if analyze is None:
             analyze = {"status": "error"}
@@ -1196,7 +1151,7 @@ def _run_build_step(args, config, builder, result, max_retries, retry_delay):
                 "Use /review:build to run adversarial review before applying fixes."
             )
     else:
-        # 从 state.json 读取上次构建产物 (gcc/keil 后端 build 时写入)
+        # 从 state.json 读取上次构建产物 (gcc/idf 后端 build 时写入)
         # F-007: 无产物走 step_flash 的明确报错, 不再回落 blink 退役残留路径
         hex_file = ""
         elf_file = ""
