@@ -132,7 +132,8 @@ def _attach_config_attestation(result: dict) -> None:
     })
 
 
-def _fail_fast_on_bad_patterns(config):
+def _fail_fast_on_bad_patterns(config, *, load_expectations, expectation_error,
+                               workspace):
     """F-216/F-217: 编译期校验期望正则, 非法即烧录前拦下。
 
     三号复审转述的 A1-③: 旧实现把 re.search 放在判定阶段, 非法正则要等
@@ -151,7 +152,6 @@ def _fail_fast_on_bad_patterns(config):
     **CLI 不在此列**: F-216 曾声称覆盖 `--expect-pattern`, 但该参数在
     argparse 里根本不存在 (审查 H-1), 是条死分支。
     """
-    import verify as _v
     bad = []
 
     def check(patterns, where):
@@ -166,8 +166,8 @@ def _fail_fast_on_bad_patterns(config):
 
     # manifest: 复用既有单一事实源, 不手写解析 (F-217 C-1)
     try:
-        _v.load_expectations(_v.WORKSPACE)
-    except _v.ExpectationError as e:
+        load_expectations(workspace)
+    except expectation_error as e:
         bad.append(f"expectations.json: {e}")
     except Exception as e:                        # 损坏等非预期形态也不放过
         bad.append(f"expectations.json 不可读: {type(e).__name__}: {e}")

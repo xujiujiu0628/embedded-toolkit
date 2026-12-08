@@ -27,17 +27,16 @@ def _sanitize_text(text: str) -> str:
     return ''.join(c for c in text if c.isprintable() or c in '\n\r\t')
 
 
-def _output(result: dict, as_json: bool):
-    import verify as _v
+def _output(result: dict, as_json: bool, *, attach_config_attestation,
+            attach_audit_status, junit_out, workspace):
     # F-128: evidence 统一在唯一出口落字段 — main() 的失败早退 (build/
     # flash/capture 失败) 也汇到这里, 消费方无需对任何 status 特判缺键
     result["evidence"] = _evidence_level(result)
-    _v._attach_config_attestation(result)
-    _v._attach_audit_status(result)
+    attach_config_attestation(result)
+    attach_audit_status(result)
     # F-147: JUnit 报告旁路 — 写失败不炸主流程, 记 junit_xml_error 拉低退出码
-    if _v._JUNIT_OUT:
-        jr = junit_xml.write_junit_report(result, _v._JUNIT_OUT,
-                                          workspace=_v.WORKSPACE)
+    if junit_out:
+        jr = junit_xml.write_junit_report(result, junit_out, workspace=workspace)
         if not jr.get("ok"):
             result["junit_xml_error"] = jr.get("error", "junit write failed")
     if as_json:
