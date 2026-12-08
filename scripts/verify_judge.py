@@ -120,13 +120,12 @@ def _hardfault_trigger(captured_text, capture_empty, flash_ran):
     return None
 
 
-def _empty_capture_note(config) -> str:
+def _empty_capture_note(config, *, esp_backend_mode) -> str:
     """F-188/N-3: capture 空兜底提示语按后端分流 (manifest/legacy 共用)。
 
     STM32 原文案逐字节不变; ESP 侧 HardFault 是 Cortex-M 概念, 空捕获归因
     串口/波特率/复位窗 (F-174/I-1 注释口径), 提示不出现 HardFault 字样。"""
-    import verify as _v
-    if _v._esp_backend_mode(config):
+    if esp_backend_mode(config):
         return ("程序无输出（ESP 后端: 排查串口连接、波特率与复位窗"
                 "是否覆盖启动输出）: ")
     return "程序无输出（无 HardFault 迹象）: "

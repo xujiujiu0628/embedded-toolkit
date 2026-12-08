@@ -31,16 +31,6 @@ LAYER_1 = {"wb_runtime", "openocd_runtime", "serial_runtime",
 # Layer 2 = scripts/*.py 除去 Layer 0/0.5/1 与 legacy/
 ALLOWED_FOR_LOW_LAYERS = LAYER_0 | LAYER_05
 
-# refactor/verify-pipeline 豁免登记: verify.py 拆分为 5 个内部子模块后, 这些
-# 子模块是"编排主体"被拆出的实现单元, 与被编排工具并非平级; 它们内部
-# `import verify as _v` 只为访问编排器运行时状态 (WORKSPACE/_JUNIT_OUT 等),
-# 属**主体内耦合**, 不是禁令 2 要防的"其他生产脚本反向依赖编排器"。
-# 故显式豁免这批内部模块 (理由登记于此, 遵循本文件"加豁免须登记理由"纪律)。
-VERIFY_INTERNAL_MODULES = {
-    "verify", "verify_build", "verify_backend",
-    "verify_judge", "verify_preflight", "verify_report",
-}
-
 
 def _local_imports(path: Path) -> set[str]:
     """文件内 import 的项目内顶层模块名（AST，抗字符串/注释假阳）"""
@@ -92,7 +82,7 @@ class LayeringGateTests(unittest.TestCase):
         """禁令 2: 生产脚本禁止 import verify（编排主体只许被测试引用）"""
         violations = []
         for path in sorted(SCRIPTS.glob("*.py")):
-            if path.stem in VERIFY_INTERNAL_MODULES:
+            if path.stem == "verify":
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for n in ast.walk(tree):
