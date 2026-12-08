@@ -103,6 +103,18 @@ _FORBIDDEN_POSIX_USER_DIR = re.compile(
     _SEP + r"(?:home|Users)" + _SEP + r"(?!runner\b)[A-Za-z0-9_.-]+" + _SEP,
     re.IGNORECASE)
 
+# 通用绝对路径覆盖确认 (F-266 起):
+#   - `<盘符>:\Users\<name>` / `<盘符>:/Users/<name>`  → _FORBIDDEN_WIN_USER_DIR
+#   - `/home/<name>/` / `/Users/<name>/`               → _FORBIDDEN_POSIX_USER_DIR
+#   - 工作区根 `<盘符>:\claude`(含 claude-embed 等子目录) → _FORBIDDEN_CLAUDE_LIKE (模式 1)
+# 三族共同覆盖了"用户主目录"与"本仓工作区根"两类真实泄漏向量。
+#
+# **裸盘符根 (`<盘符>:\任意子目录`) 不做泛化匹配**, 这是有意为之而非缺口:
+# 仓内 test fixture 用大量合成盘符路径 (`X:/proj`、`X:/ws`、`X:/nope` 之类)
+# 作为纯数据样例, 本守卫文件自身的夹具也用运行时拼装的样本; 一条 `[A-Za-z]:[\\/]`
+# 泛化正则会把这些合法合成样例与本文件自测一并误红。真实个人路径的识别力
+# 由上面的 "Users/home 目录" + "工作区根" 两族承担, 不靠裸盘符兜底。
+
 
 def _compile_extra_private_patterns(raw):
     """`ETK_EXTRA_PRIVATE_PATTERNS` → 已编译模式表（F-266）。
@@ -235,6 +247,20 @@ class GenericFallbackPatternTests(unittest.TestCase):
     def test_posix_user_dir_generic_allows_ci_runner(self):
         self.assertIsNone(_FORBIDDEN_POSIX_USER_DIR.search(
             "/" + "/".join(("home", "runner", "work", "repo", "x.elf"))))
+
+    def test_workspace_root_drive_family_matches(self):
+        # 工作区根驱动盘家族 (工作区根及其子目录) 由模式 1
+        # `_FORBIDDEN_CLAUDE_LIKE` 覆盖, 两种分隔符形态都算。样本在运行时
+        # 拼装, 源码里不留完整路径字面量 (防自扫描命中)。
+        for sample in (_win_path("D", "claude", "embedded-toolkit", "x.py"),
+                       "D:" + "/" + "/".join(("claude-embed", "hw", "y.c"))):
+            self.assertIsNotNone(_FORBIDDEN_CLAUDE_LIKE.search(sample), sample)
+
+    def test_private_ws_patterns_stays_empty(self):
+        # F-213 约定: 私有工作区名 (模式 2) 登记表保持空, 真实值永不进仓。
+        # 任意仓名无可推导形态, 故机检能力显式降级并登记为已知缺口 (见本
+        # 模块 docstring); 不得以可逆编码或真实名称回填。
+        self.assertEqual(_PRIVATE_WS_PATTERNS, [])
 
     def test_env_injection_compiles_patterns(self):
         pats = _compile_extra_private_patterns("secretws;[a-z]+-private")
