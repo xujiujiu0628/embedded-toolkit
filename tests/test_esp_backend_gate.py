@@ -327,11 +327,13 @@ class DocstringHygieneTests(unittest.TestCase):
         self.assertNotIn("--after hard-reset", src)
 
     def test_rebuild_help_covers_idf(self):
-        # verify.py --help 装配处直接 grep 源码 (main 内联 parser, 行为面靠
-        # --rebuild 仅 gcc|idf 判据已钉于既有测试)
-        src = open(os.path.abspath(verify.__file__),
-                   encoding="utf-8").read()
-        self.assertIn("--rebuild 仅支持 builder=gcc|idf", src)
+        # step_build 已下沉 verify_build.py (refactor/verify-pipeline):
+        # --rebuild 判据串在该模块; --rebuild 的 help 装配仍在 verify.py。
+        vpath = os.path.abspath(verify.__file__)
+        src = open(vpath, encoding="utf-8").read()
+        build_src = open(os.path.join(os.path.dirname(vpath), "verify_build.py"),
+                         encoding="utf-8").read()
+        self.assertIn("--rebuild 仅支持 builder=gcc|idf", build_src)
         self.assertIn('help="编译前先 clean (builder=gcc|idf', src)
 
 

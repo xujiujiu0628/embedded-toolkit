@@ -102,6 +102,11 @@ py-modules = [
     "serial_send",
     "svd_to_json",
     "verify",
+    "verify_backend",
+    "verify_build",
+    "verify_judge",
+    "verify_preflight",
+    "verify_report",
     "wb_common",
     "wb_runtime",
 ]

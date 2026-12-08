@@ -16,26 +16,15 @@
   (Keil 退役区拆 archive 后已无受跟踪文件; 未来再有工具置入时,
   请同步加回 `DIR_EXEMPT = {"legacy"}` 避免误报)
 
-## 唤起 Keil 退役区
+## 唤起 Keil 退役区（已停用）
 
-> 下文 `<d-claude-root>` 是维护者工作区根的占位符（本机路径不公开, F-089）；
-> 使用时替换为你本机的 toolkit 工作区根目录。
+> **2026-12 更新**：`verify.py` 的 Keil archive 退役桥已**整体移除**——它不再
+> 读 `EMBEDDED_TOOLKIT_KEIL_ARCHIVE`、不再 spawn `keil_build` / `keil_analyze`。
+> 现行 `python scripts/verify.py` 只支持 `builder=gcc | idf`，配置成
+> `builder="keil"` 会按未知后端明确报错。**因此下面"拷回副本即可用"的旧流程
+> 已不成立**，仅作历史归档说明保留。
 
-如需 Keil 构建链 (builder="keil" 工程), 从 archive 物理副本拷回:
+历史归档物理副本仍位于维护者工作区的
+`<d-claude-root>/archive/embedded-toolkit-keil-legacy-20260905/`（仅供查阅，
+不再接入现行工具链）。若确需在其它工具里复用，请自行阅读该目录 README。
 
-```bash
-cp <d-claude-root>/archive/embedded-toolkit-keil-legacy-20260905/scripts_legacy_keil/keil_*.py \
-   <d-claude-root>/embedded-toolkit/scripts/legacy/keil/
-cp <d-claude-root>/archive/embedded-toolkit-keil-legacy-20260905/keil-error-db.json \
-   <d-claude-root>/embedded-toolkit/data/
-cp <d-claude-root>/archive/embedded-toolkit-keil-legacy-20260905/keil.json \
-   <d-claude-root>/embedded-toolkit/config/
-```
-
-或通过环境变量指 archive 路径 (verify.py 启动检测, 不在则清晰报错):
-```bash
-EMBEDDED_TOOLKIT_KEIL_ARCHIVE=<d-claude-root>/archive/embedded-toolkit-keil-legacy-20260905 \
-  python scripts/verify.py --project <工程>
-```
-
-详细唤起说明见 archive README: `<d-claude-root>/archive/embedded-toolkit-keil-legacy-20260905/README.md`
