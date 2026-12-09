@@ -22,7 +22,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import failure_context  # noqa: E402
 
-
 # ── merged from tests/test_f245_tail.py ──
 
 class FailureContextTests(unittest.TestCase):

@@ -15,14 +15,14 @@ import signal
 import socket
 import subprocess
 import sys
-import tempfile
-import threading
-import time
-from pathlib import Path
 
 # F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
 # 显式自引导，隔离模式下也能解析同目录兄弟模块。
 import sys as _sys
+import tempfile
+import threading
+import time
+from pathlib import Path
 from pathlib import Path as _Path
 
 _SCRIPTS_DIR = _Path(__file__).resolve().parent
@@ -32,14 +32,14 @@ if str(_SCRIPTS_DIR) not in _sys.path:
 from serial_runtime import (
     get_serial_config,
     hidden_subprocess_kwargs,  # F-133/i: Popen 控制台窗抑制 (经 serial_runtime 再导出)
-    load_workspace_state_for_update,
-    save_workspace_state,
-    save_project_config,
     is_missing,
     is_mux_alive,
+    load_workspace_state_for_update,
     make_result,
     output_json,
     release_control_lines,  # 2026-11-18: 开端口即释放 DTR/RTS (与 ESP/UART 采集链同口径)
+    save_project_config,
+    save_workspace_state,
     state_write_lock,  # F-127 (工单 P1-3): state 读改写锁
 )
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
@@ -153,7 +153,7 @@ class SerialMuxServer:
                 with self.clients_lock:
                     self.clients.add(client)
                 threading.Thread(target=self._client_read_loop, args=(client,), daemon=True).start()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break
@@ -194,7 +194,7 @@ class SerialMuxServer:
                     assert self.serial_port is not None
                     self.serial_port.write(data)
                     self.serial_port.flush()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break

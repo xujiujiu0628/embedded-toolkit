@@ -17,11 +17,11 @@ cube_usercode.py — 从 CubeMX 生成的文件中提取/恢复应用代码
   本脚本把你在这些区域之外写的代码保存下来，等 CubeMX 覆盖后恢复回去。
 """
 
+import argparse
 import os
 import re
-import sys
 import shutil
-import argparse
+import sys
 from pathlib import Path
 
 # F-131: 工程根不再锚死"脚本在仓内"的 parents[1]——按 .workbench 标记从
@@ -30,8 +30,10 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
-from wb_common import find_project_root
-from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+from wb_common import (
+    find_project_root,
+    force_utf8_streams,  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+)
 
 
 def _project_root() -> Path:

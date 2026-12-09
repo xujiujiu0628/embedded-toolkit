@@ -19,8 +19,11 @@ import subprocess
 import time
 from datetime import datetime
 
-from runtime_common import (OpenocdCfgError, hidden_subprocess_kwargs,
-                            resolve_openocd_cfg)
+from runtime_common import (
+    OpenocdCfgError,
+    hidden_subprocess_kwargs,
+    resolve_openocd_cfg,
+)
 from wb_common import load_machine
 
 

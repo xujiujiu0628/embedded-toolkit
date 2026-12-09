@@ -12,22 +12,22 @@ interrupted) 也必须单独报, 不能伪装成负面结论。
 """
 
 
+import io
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
-import io
-import json
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
-from contextlib import redirect_stderr
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import mutation  # noqa: E402
+
 
 class MutationLoopTests(unittest.TestCase):
     def setUp(self):

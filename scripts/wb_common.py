@@ -115,13 +115,13 @@ def atomic_write_json(path, data):
 # <target>.lock, 只创建不删, 生命周期与目标无关。
 
 try:
-    import fcntl as _fcntl          # noqa: F401  (POSIX)
+    import fcntl as _fcntl  # noqa: F401  (POSIX)
     _HAVE_FCNTL = True
 except ImportError:                  # pragma: no cover - Windows 走 msvcrt
     _HAVE_FCNTL = False
 
 if os.name == "nt":
-    import msvcrt as _msvcrt         # noqa: F401  (Windows 主平台)
+    import msvcrt as _msvcrt  # noqa: F401  (Windows 主平台)
 
 
 def _lock_fd(fd, blocking):
@@ -240,7 +240,7 @@ REF_PATH = os.path.join(TOOLKIT_ROOT, "data", "stm32f103-ref.json")
 def load_ref():
     """读 55 外设寄存器知识库 (F-157 P2-3: gen_periph/phase_minus_one/
     rm_lookup 三份逐字拷贝收编到 Layer 0)。"""
-    with open(REF_PATH, "r", encoding="utf-8") as f:
+    with open(REF_PATH, encoding="utf-8") as f:
         return json.load(f)
 
 

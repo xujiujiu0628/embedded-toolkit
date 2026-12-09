@@ -28,7 +28,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import hardfault  # noqa: E402
 
-
 # ── merged from tests/test_f241_hardfault.py ──
 
 RAW = """pc (/32): 0x0800012a

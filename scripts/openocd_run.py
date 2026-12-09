@@ -7,24 +7,23 @@ import os
 import re
 import subprocess
 import sys
-import time
 
 # F-133/h: 旧 ROOT_DIR=parents[2] 无效锚清除 — parents[2] 指向仓外 (D:\ 层),
 # 插进 sys.path 从不命中; 直接脚本运行时 sys.path[0]=scripts/ 已覆盖 import 需求
-
 # F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
 # 显式自引导，隔离模式下也能解析同目录兄弟模块。
 import sys as _sys
+import time
 from pathlib import Path as _Path
 
 _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
+import hw_lease  # noqa: E402  (F-145: flash/erase 动作粒度设备锁)
 from openocd_runtime import (  # noqa: E402
-    resolve_openocd_params,  # noqa: F401  (F-091 再导出, 调用面不变)
-    build_openocd_cmd,  # noqa: F401  (F-123 再导出; 无端口调用传 gdb_port=None)
     build_artifacts,
+    build_openocd_cmd,  # noqa: F401  (F-123 再导出; 无端口调用传 gdb_port=None)
     default_config_path,
     hidden_subprocess_kwargs,
     load_json_file,
@@ -36,15 +35,14 @@ from openocd_runtime import (  # noqa: E402
     now_iso,
     output_json,
     parameter_context,
+    resolve_openocd_params,  # noqa: F401  (F-091 再导出, 调用面不变)
     resolve_param,
     save_project_config,
     state_lookup,
     update_state_entry,
     workspace_root,
 )
-import hw_lease  # noqa: E402  (F-145: flash/erase 动作粒度设备锁)
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
-
 
 ERROR_PATTERNS = [
     (r"Error:\s*open failed", "adapter_open_failed", "调试器打开失败，请检查 USB 连接和驱动"),

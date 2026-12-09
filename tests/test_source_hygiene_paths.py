@@ -42,10 +42,9 @@ test_exemption_list_is_empty_and_minimal 钉住; 若未来确需为某文件开�
 """
 import os
 import re
-import sys
 import subprocess
+import sys
 import unittest
-
 
 # F-213: 私有工作区名 (模式 2) 的登记式锚。任意仓名没有可推导的形态, 只能
 # 登记字面量; 但登记**不得内嵌真实值**——否则守卫自身成为泄漏源。故本表只

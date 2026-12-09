@@ -25,9 +25,9 @@ communicate(timeout=...) 双管道有内部线程排空——F-123 的 readline 
 from __future__ import annotations
 
 import subprocess
+from shutil import which
 
 from runtime_common import hidden_subprocess_kwargs
-from shutil import which
 
 DEFAULT_MACHINE = "stm32vldiscovery"
 DEFAULT_QEMU = "qemu-system-arm"

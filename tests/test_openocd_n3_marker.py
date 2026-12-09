@@ -10,9 +10,9 @@ r"""F-155 (总工单 v2 T8/N-3) openocd 构造性标记法回归钉。
   4. probe 只读动作不上标记 (rc!=0 + jtag_tap/core 实证的既有豁免保留)。
 三条 mock 钉 (1/2/3) + probe 反向钉, 全程 mock subprocess。
 """
+import os
 import subprocess
 import sys
-import os
 import types
 import unittest
 from unittest import mock

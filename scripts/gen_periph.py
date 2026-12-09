@@ -29,7 +29,11 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from wb_common import (  # F-157: 三份 load_ref 收编; F-203: UTF-8 咒语收编
-    TOOLKIT_ROOT, find_project_root, force_utf8_streams, load_ref)
+    TOOLKIT_ROOT,
+    find_project_root,
+    force_utf8_streams,
+    load_ref,
+)
 
 # F-158 (P2-4): 引脚/时钟/中断映射数据外置 data/stm32f103-gen-maps.json —
 # 生成器纯逻辑, 数据单一事实源; 载入后还原为与旧字面量完全相同的内存形态

@@ -25,13 +25,13 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
-import openocd_run      # noqa: E402
-import openocd_telnet   # noqa: E402
-import physical_gate    # noqa: E402
-import rm_lookup        # noqa: E402
-import runtime_common   # noqa: E402
-import serial_monitor   # noqa: E402
-import svd_to_json      # noqa: E402
+import openocd_run  # noqa: E402
+import openocd_telnet  # noqa: E402
+import physical_gate  # noqa: E402
+import rm_lookup  # noqa: E402
+import runtime_common  # noqa: E402
+import serial_monitor  # noqa: E402
+import svd_to_json  # noqa: E402
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts")

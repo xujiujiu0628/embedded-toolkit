@@ -15,13 +15,17 @@ import os
 import subprocess
 import sys
 
+from gcc_build import (  # noqa: E402  (F-235: toolchain 派发)
+    TOOLCHAINS,
+    resolve_toolchain,
+)
 from openocd_runtime import swd_probe  # noqa: E402  (F-041: doctor 与 G0.5 同源)
-from runtime_common import OpenocdCfgError, resolve_openocd_target  # noqa: E402  (F-235: exe+cfg 按 toolchain 分流)
-from wb_common import (TOOLKIT_ROOT, load_machine,
-                       toolkit_version)
-from gcc_build import TOOLCHAINS, resolve_toolchain  # noqa: E402  (F-235: toolchain 派发)
+from runtime_common import (  # noqa: E402  (F-235: exe+cfg 按 toolchain 分流)
+    OpenocdCfgError,
+    resolve_openocd_target,
+)
+from wb_common import TOOLKIT_ROOT, load_machine, toolkit_version
 from wb_runtime import load_project_config  # noqa: E402  (F-235: 读工程 gcc 段)
-
 
 # ---------------------------------------------------------------------------
 # 环境预检 --doctor (F-041): 打印工具链环境矩阵, 诊断专用。

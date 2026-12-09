@@ -17,19 +17,18 @@ r"""F-243: openocd_runtime 的配置解析/流输出/SWD 探测补测。
 import io
 import json
 import os
+import subprocess
 import sys
 import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest import mock
-import subprocess
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import openocd_runtime  # noqa: E402
 import wb_common  # noqa: E402
-
 
 # ── merged from tests/test_f243_openocd_runtime.py ──
 

@@ -48,8 +48,13 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from runtime_common import now_iso, save_json_file
-from wb_common import (file_lock, find_project_root, force_utf8_streams,
-                       release_record_lock_path, sha256_file)
+from wb_common import (
+    file_lock,
+    find_project_root,
+    force_utf8_streams,
+    release_record_lock_path,
+    sha256_file,
+)
 
 REQUIRED_KEYS = ("tag", "git_head", "timestamp", "build_mode", "artifacts",
                  "results", "xfail_waived", "tools")

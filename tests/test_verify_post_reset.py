@@ -19,15 +19,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
+import hw_lease  # noqa: E402  (F-131: LEASE_FILE 重定向目标)
 import openocd_runtime  # noqa: E402
 import verify  # noqa: E402
-import hw_lease  # noqa: E402  (F-131: LEASE_FILE 重定向目标)
 
 
 def _completed(stdout="", stderr="", returncode=0):

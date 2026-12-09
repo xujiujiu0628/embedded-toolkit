@@ -115,9 +115,9 @@ class ArchFactsSourceDisciplineTests(unittest.TestCase):
         for group, key, field, expect in paths:
             entry = doc[group][key]
             self.assertEqual(entry.get(field), expect,
-                             "{0}.{1}.{2} != {3}".format(group, key, field, expect))
+                             f"{group}.{key}.{field} != {expect}")
             self.assertTrue(entry.get("source"),
-                            "{0}.{1} 无 source".format(group, key))
+                            f"{group}.{key} 无 source")
 
     def test_pllmul_table_geometry(self):
         table = self.doc["rcc_cfgr"]["pllmul_encoding"]
@@ -254,7 +254,7 @@ class ArchFactsWebAnchoredSemanticsTests(unittest.TestCase):
         for name, (kind, pos, cmsis, line) in self.BCR_EXPECT.items():
             entry = bcr[name]
             self.assertEqual(entry.get(kind), pos,
-                             "FSMC BCR {0} {1} != {2}".format(name, kind, pos))
+                             f"FSMC BCR {name} {kind} != {pos}")
             self.assertTrue(entry.get("meaning"), name + " 缺语义")
             self.assertTrue(entry["source"].startswith("web:RM0008:"),
                             name + " 缺 web:RM0008 锚")
@@ -263,13 +263,12 @@ class ArchFactsWebAnchoredSemanticsTests(unittest.TestCase):
                                  name + " seed 已复核 0 命中，不得标注 CMSIS 交叉验证")
             else:
                 self.assertEqual(entry.get("cmsis_crosscheck"),
-                                 "CMSIS:stm32f103xg.h:{0}:{1}".format(
-                                     line, cmsis),
+                                 f"CMSIS:stm32f103xg.h:{line}:{cmsis}",
                                  name + " cmsis_crosscheck 行号漂移")
         for name, (pos, _line) in self.BTR_EXPECT.items():
             entry = btr[name]
             self.assertEqual(entry.get("bits"), pos,
-                             "FSMC BTR {0} bits != {1}".format(name, pos))
+                             f"FSMC BTR {name} bits != {pos}")
             self.assertTrue(entry.get("meaning"), name + " 缺语义")
             self.assertTrue(entry["source"].startswith("web:RM0008:"),
                             name + " 缺 web:RM0008 锚")

@@ -14,9 +14,9 @@ update_state_entry 本身同为无锁 RMW。
      _mutate_mux_state (持锁读最新再改), 旧"快照整体覆盖"路径消失。
 """
 import io
+import os
 import pathlib
 import shutil
-import os
 import sys
 import tempfile
 import threading
@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import runtime_common  # noqa: E402
-import serial_mux      # noqa: E402
+import serial_mux  # noqa: E402
 
 
 def _fresh_ws():

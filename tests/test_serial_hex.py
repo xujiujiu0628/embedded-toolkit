@@ -27,7 +27,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import serial_hex  # noqa: E402
 
-
 # ── merged from tests/test_f238_serial_hex.py ──
 
 class _CaptureErr(io.StringIO):

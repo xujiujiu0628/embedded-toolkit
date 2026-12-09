@@ -21,14 +21,26 @@ import sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from wb_common import (TOOLKIT_ROOT, atomic_write_json, file_lock,  # noqa: E402
-                       find_project_root, load_machine,
-                       release_record_lock_path, sha256_file, toolkit_version)
-from openocd_runtime import swd_probe  # noqa: E402  (F-041: 下沉共享层, doctor 与 G0.5 同源)
-from runtime_common import (OpenocdCfgError,  # noqa: E402  (F-235: 目标解析失败按 G0.5 失败返回)
-                            esp_backend_mode, load_json_file,  # noqa: E402  (F-190/M-1: 后端判据单一事实源; config 只读窥视)
-                            resolve_openocd_target)
-from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+from openocd_runtime import (
+    swd_probe,  # noqa: E402  (F-041: 下沉共享层, doctor 与 G0.5 同源)
+)
+from runtime_common import (  # noqa: E402  (F-235: 目标解析失败按 G0.5 失败返回)
+    OpenocdCfgError,
+    esp_backend_mode,  # noqa: E402  (F-190/M-1: 后端判据单一事实源; config 只读窥视)
+    load_json_file,
+    resolve_openocd_target,
+)
+from wb_common import (  # noqa: E402
+    TOOLKIT_ROOT,
+    atomic_write_json,
+    file_lock,
+    find_project_root,
+    force_utf8_streams,  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+    load_machine,
+    release_record_lock_path,
+    sha256_file,
+    toolkit_version,
+)
 
 VERIFY = os.path.join(TOOLKIT_ROOT, "scripts", "verify.py")
 
@@ -209,7 +221,9 @@ def _gcc_version(ws=None):
     if ws is not None:
         gcc_cfg = _project_config(ws).get("gcc")
         try:
-            from gcc_build import resolve_toolchain  # 局部引入: release 不顶层依赖 gcc_build
+            from gcc_build import (
+                resolve_toolchain,  # 局部引入: release 不顶层依赖 gcc_build
+            )
             toolchain = resolve_toolchain(gcc_cfg, machine)
             gcc_path = toolchain["bin_dir"]
             gcc_name = toolchain["prefix"] + "gcc"

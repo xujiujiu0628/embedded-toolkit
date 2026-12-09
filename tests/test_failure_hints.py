@@ -20,8 +20,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 
-import verify  # noqa: E402
 import failure_context  # noqa: E402  (F-060: 失败现场拆分件, TOOLKIT_ROOT 钉随迁)
+import verify  # noqa: E402
 
 SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
 FAKE_TK = "X:\\fake-toolkit"
