@@ -68,9 +68,7 @@ def derive_expected_bus(ref):
                 src = f"{reg}[{bit}]={name}"
                 if key in expected and expected[key]["bus"] != bus:
                     conflicts.append(
-                        "{0}: {1} vs {2} ({3})".format(
-                            key, expected[key]["src"], src,
-                            expected[key]["bus"] + "/" + bus))
+                        f'{key}: {expected[key]["src"]} vs {src} ({expected[key]["bus"] + "/" + bus})')
                     continue
                 expected.setdefault(key, {"bus": bus, "src": src})
     return expected, conflicts
@@ -106,8 +104,7 @@ class PeripheralBusFieldTests(unittest.TestCase):
             actual = periphs[name].get("bus")
             if actual != want["bus"]:
                 problems.append(
-                    "peripherals.{0}.bus={1!r} 但 {2} 属 {3}".format(
-                        name, actual, want["src"], want["bus"]))
+                    f'peripherals.{name}.bus={actual!r} 但 {want["src"]} 属 {want["bus"]}')
         self.assertEqual(
             problems, [],
             "外设 bus 字段与 RCC 使能位归属矛盾（GAP-D-5 家族）:\n"
@@ -272,8 +269,7 @@ class RelationshipClockCrosscheckTests(unittest.TestCase):
                     f"{periph}: clock=({got[0]!r}, {got[1]!r}) 但 {reg}[{bit}]={name}")
             if clock.get("rcc_bit_name") != name:
                 problems.append(
-                    "{0}: rcc_bit_name={1!r} 与 {2}[{3}] 位名 {4!r} 不符".format(
-                        periph, clock.get("rcc_bit_name"), reg, bit, name))
+                    f'{periph}: rcc_bit_name={clock.get("rcc_bit_name")!r} 与 {reg}[{bit}] 位名 {name!r} 不符')
         self.assertEqual(
             problems, [],
             "clock 与 RCC 使能位归属矛盾（GAP-D-8 家族）:\n" + "\n".join(problems))

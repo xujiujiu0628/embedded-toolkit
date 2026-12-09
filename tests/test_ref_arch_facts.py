@@ -127,8 +127,7 @@ class ArchFactsSourceDisciplineTests(unittest.TestCase):
             self.assertIsNotNone(m, "非 4 位二进制键: " + code)
             value = int(m.group(1), 2)
             self.assertEqual(table[code]["multiplier"], value + 2,
-                             code + " → ×{0}，与 RM 家族 (code+2) 不符".format(
-                                 table[code]["multiplier"]))
+                             f"{code} → ×{table[code]['multiplier']}，与 RM 家族 (code+2) 不符")
             self.assertTrue(table[code].get("source"), code + " 无 source")
         self.assertEqual(table["0b0111"]["multiplier"], 9,
                          "简报指定 0111→×9 的锚点移位")
