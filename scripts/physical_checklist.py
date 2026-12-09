@@ -47,7 +47,10 @@ _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+from wb_common import (  # F-268: 统一 UTF-8 出口 (F-157 收编版); load_json_object: F-2xx 收编 _load_json
+    force_utf8_streams,
+    load_json_object,
+)
 
 # M-5.4: 模块 import 期不再 reconfigure; main() 开头 force_utf8_streams() 已覆盖。
 
@@ -91,9 +94,8 @@ def attest_path(project: str) -> str:
     return os.path.join(project, ATTEST_REL)
 
 
-def _load_json(path: str):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+# F-2xx: 收编 wb_common.load_json_object (原本地 open+json.load 副本)。
+_load_json = load_json_object
 
 
 def _dump_json(path: str, payload: dict) -> None:
