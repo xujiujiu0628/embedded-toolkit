@@ -68,6 +68,28 @@ def version_ok(actual, minimum):
     return _ver_tuple(actual) >= _ver_tuple(minimum)
 
 
+# fix/feedback-db-atomic-lock: os.replace 在 Windows 下可能因目标文件被短暂
+# 打开 (杀软扫描 / 读者未及时关句柄) 抛 PermissionError(WinError 32/5)。
+# 有界重试跨过瞬时占用; 最终失败原样上抛 —— 调用方清理 tmp, 原文件不受损。
+ATOMIC_REPLACE_RETRIES = 5
+ATOMIC_REPLACE_DELAY_S = 0.05
+
+
+def _atomic_replace(tmp, path):
+    """os.replace + 有界重试 (仅瞬时 PermissionError), 最终失败原样抛出。
+
+    POSIX 下 PermissionError 少见, 重试无害; 非 PermissionError (如目录不存在
+    的 FileNotFoundError) 立即上抛, 不做无意义重试。"""
+    for attempt in range(ATOMIC_REPLACE_RETRIES):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == ATOMIC_REPLACE_RETRIES - 1:
+                raise
+            time.sleep(ATOMIC_REPLACE_DELAY_S)
+
+
 def atomic_write_json(path, data):
     """原子 JSON 写 (F-022): 进程级 tmp 名 + os.replace, 强制 LF 行尾。
 
@@ -93,14 +115,16 @@ def atomic_write_json(path, data):
             # 空壳 (os.replace 原子, 但不等数据落盘)。
             f.flush()
             os.fsync(f.fileno())
+        # fix/feedback-db-atomic-lock: 瞬时占用重试; 失败上抛由下方清理 tmp
+        _atomic_replace(tmp, path)
     except BaseException:
-        # BaseException: Ctrl-C 中途同样不留残骸; 原异常原样上抛不吞不裹。
+        # BaseException: Ctrl-C / dump 失败 / replace 失败同样不留残骸;
+        # 原异常原样上抛不吞不裹 (清理临时文件不掩盖主异常)。
         try:
             os.unlink(tmp)   # missing_ok 语义 (open 未及建文件时吞 FileNotFoundError)
         except OSError:
             pass
         raise
-    os.replace(tmp, path)
 
 
 # ── 跨进程文件锁 (F-219 D3/D6) ───────────────────────────────────────────
