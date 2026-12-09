@@ -53,6 +53,7 @@ from wb_common import (
     find_project_root,
     force_utf8_streams,
     release_record_lock_path,
+    run_git,
     sha256_file,
 )
 
@@ -68,10 +69,9 @@ EVIDENCE_APPROVED = "production_approved"
 APPROVAL_NOTE_MARK = "经 release_audit --approve 人工批准投产"
 
 
-def _git(args_, cwd):
-    r = subprocess.run(["git"] + args_, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=30, cwd=cwd)
-    return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
+# F-2xx (refactor/dedup-shared-helpers): 与 release 逐字节相同的 _git 收编
+# wb_common.run_git; 保留 `_git` 别名以维持既有调用面。
+_git = run_git
 
 
 def _git_bytes(args_, cwd):

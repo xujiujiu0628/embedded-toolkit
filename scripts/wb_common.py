@@ -6,6 +6,7 @@ TOOLKIT_ROOT 从本文件位置推导（scripts/ 的父目录）。
 """
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -291,6 +292,34 @@ def sha256_file_or_none(path):
         return sha256_file(path)
     except OSError:
         return None
+
+
+def load_json_object(path):
+    """读取 JSON 顶层对象 (F-2xx refactor/dedup-shared-helpers)。
+
+    收编 evidence_export / physical_checklist 的 `_load_json` 副本。
+    path == "-" 读 stdin, 否则按 UTF-8 读文件。解析错误抛
+    json.JSONDecodeError (ValueError 子类); 顶层非 dict 抛 ValueError;
+    文件缺失抛 OSError。"""
+    if str(path) == "-":
+        text = sys.stdin.read()
+    else:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("JSON 顶层须为对象")
+    return data
+
+
+def run_git(args_, cwd):
+    """运行 git 子进程 (list 参数 + cwd), 返回 (rc, stdout, stderr) (后两者 strip)。
+
+    F-2xx: 收编 release / release_audit 逐字节相同的 `_git` 副本。
+    (handoff_guard._git 语义不同——`git -C repo` + check 抛错返回字符串, 不适用本函数。)"""
+    r = subprocess.run(["git"] + list(args_), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=30, cwd=cwd)
+    return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
 
 
 def force_utf8_streams():
