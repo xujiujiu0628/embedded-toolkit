@@ -504,12 +504,12 @@ def locate_addr2line(tools_dir: str | None) -> tuple[str | None, str | None]:
     (在册无此类板)。"""
     if not tools_dir or not os.path.isdir(tools_dir):
         return None, ("no_tools_dir: esp_tools_dir 未配置或目录不存在 "
-                      "(tools_dir=%r)" % (tools_dir,))
+                      f"(tools_dir={tools_dir!r})")
     hits = glob.glob(os.path.join(tools_dir, _ADDR2LINE_GLOB))
     if not hits:
         return None, ("addr2line_not_found: esp_tools_dir 下未找到 "
                       "xtensa-esp-elf-addr2line (glob tools/xtensa-esp-elf/"
-                      "*/xtensa-esp-elf/bin/, tools_dir=%r)" % (tools_dir,))
+                      f"*/xtensa-esp-elf/bin/, tools_dir={tools_dir!r})")
 
     def _ver(hit: str) -> str:
         return os.path.relpath(hit, tools_dir).split(os.sep)[2]
@@ -583,13 +583,12 @@ def symbolize_frames(pcs: list[str], elf_path: str, addr2line_exe: str,
         proc = _run(cmd, capture_output=True, text=True, encoding="utf-8",
                     errors="replace", timeout=_SYMBOLIZE_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return None, "tool_error: addr2line 超时 (%ds)" % _SYMBOLIZE_TIMEOUT
+        return None, f"tool_error: addr2line 超时 ({_SYMBOLIZE_TIMEOUT}s)"
     except OSError as e:
-        return None, "tool_error: addr2line 启动失败: %s" % e
+        return None, f"tool_error: addr2line 启动失败: {e}"
     if proc.returncode != 0:
-        return None, ("tool_error: addr2line rc=%s (stderr: %s)"
-                      % (proc.returncode,
-                         (proc.stderr or "")[-200:].strip()))
+        return None, (f'tool_error: addr2line rc={proc.returncode} '
+                      f'(stderr: {(proc.stderr or "")[-200:].strip()})')
     return _addr2line_frames(proc.stdout or "", list(pcs)), None
 
 
@@ -618,7 +617,7 @@ def symbolize_esp_panic(text: str, workspace: str | None = None, *,
     except Exception as e:   # noqa: BLE001  (fail-soft 兜底: 信息面异常
         # 绝不许翻转判据, 也不许打断 verify 主流程)
         return {"available": False,
-                "reason": "internal_error: 符号化编排异常: %r" % (e,)}
+                "reason": f"internal_error: 符号化编排异常: {e!r}"}
 
 
 def _symbolize_impl(text: str, workspace: str | None = None, *,
@@ -696,28 +695,23 @@ def format_symbol_box(sym: dict) -> str:
 
     只读渲染不判案 — SHA 漂移打 "[参考级]" 警告行, 判据链不消费本输出。"""
     if not sym.get("available"):
-        return ("ESP panic 符号化不可用 (%s) — 原文 backtrace 已随捕获文本"
-                "入账, 定性交 AI judge" % sym.get("reason", "?"))
-    lines = ["== ESP panic 符号化 (tool: %s) ==" % sym.get("tool", "?"),
-             "  elf: %s" % sym.get("elf_path", "?")]
+        return (f'ESP panic 符号化不可用 ({sym.get("reason", "?")}) — 原文 backtrace 已随捕获文本'
+                "入账, 定性交 AI judge")
+    lines = [f'== ESP panic 符号化 (tool: {sym.get("tool", "?")}) ==',
+             f'  elf: {sym.get("elf_path", "?")}']
     frames = sym.get("frames") or []
     solved = 0
     for i, fr in enumerate(frames):
         if fr.get("unresolved"):
-            lines.append("  #%d %s  [未解]" % (i, fr.get("pc", "?")))
+            lines.append(f'  #{i} {fr.get("pc", "?")}  [未解]')
             continue
         solved += 1
         if fr.get("file") is None:
             loc = "位置未知"
         else:
-            loc = "%s:%s" % (fr["file"], fr.get("line", "?"))
-        lines.append("  #%d %s  %s  %s" % (i, fr.get("pc", "?"),
-                                           fr.get("function", "?"), loc))
-    lines.append("  解码 %d/%d 帧 (未解 %d)"
-                 % (solved, len(frames), len(frames) - solved))
+            loc = f'{fr["file"]}:{fr.get("line", "?")}'
+        lines.append(f'  #{i} {fr.get("pc", "?")}  {fr.get("function", "?")}  {loc}')
+    lines.append(f"  解码 {solved}/{len(frames)} 帧 (未解 {len(frames) - solved})")
     if sym.get("elf_sha_match") is False:
-        lines.append("  [参考级] ELF SHA 漂移: 捕获 %s… ≠ 本地 %s… — "
-                     "符号化结果可能跨版本, 仅供参考"
-                     % (str(sym.get("elf_sha256_captured", ""))[:12],
-                        str(sym.get("elf_sha256", ""))[:12]))
+        lines.append(f'  [参考级] ELF SHA 漂移: 捕获 {str(sym.get("elf_sha256_captured", ""))[:12]}… ≠ 本地 {str(sym.get("elf_sha256", ""))[:12]}… — 符号化结果可能跨版本, 仅供参考')
     return "\n".join(lines)

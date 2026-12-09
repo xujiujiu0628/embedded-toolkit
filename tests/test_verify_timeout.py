@@ -27,7 +27,7 @@ class ResolveCaptureTimeoutTests(unittest.TestCase):
     def test_invalid_contract_values_fall_back(self):
         for bad in (0, -5, "90", 1.5, True):
             self.assertEqual(verify.resolve_capture_timeout(None, {"duration_sec": bad}), 10,
-                             msg="非法值应回落默认: %r" % (bad,))
+                             msg=f"非法值应回落默认: {bad!r}")
 
 
 if __name__ == "__main__":

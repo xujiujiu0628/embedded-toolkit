@@ -41,7 +41,7 @@ def _git(repo, *args, check=True):
                        capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=60)
     if check and r.returncode != 0:
-        raise RuntimeError("git %s failed: %s" % (args, r.stderr))
+        raise RuntimeError(f"git {args} failed: {r.stderr}")
     return r.stdout
 
 
@@ -114,7 +114,7 @@ class GuardHarness(unittest.TestCase):
         v = self._guard()
         self.assertEqual(v["verdict"], "clean")
         self.assertTrue(any(w["rule"] == "openocd_call" for w in v["warnings"]),
-                        "同模式既有文件应降级为警告: %s" % json.dumps(v, ensure_ascii=False))
+                        f"同模式既有文件应降级为警告: {json.dumps(v, ensure_ascii=False)}")
 
     # ---------- 该拦的：L1 文件禁线 ----------
 
