@@ -55,22 +55,22 @@ def _gen(periph):
 def _fn_body(text, periph, name):
     """抓 `static <ret> <name>(...)... {` 到行首 `}` 之间的函数体。"""
     m = re.search(
-        r"static \w+ %s\((?:[^)]*)\) \{(.*?)\n\}" % re.escape(name),
+        r"static \w+ %s\((?:[^)]*)\) \{(.*?)\n\}" % re.escape(name),  # noqa: UP031  (regex 模板含 \{ \} 捕获组, 改 f-string 需双写花括号易错, 保留 %)
         text, re.DOTALL)
     return m.group(1) if m else None
 
 
 def _burst_body(text, n):
-    return _fn_body(text, n, "spi%d_write_burst" % n)
+    return _fn_body(text, n, f"spi{n}_write_burst")
 
 
 def _dr_reads(body, periph):
     """函数体里的**读** DR 行 (排除 `X->DR = ...` 这种写)。"""
     reads = []
     for line in body.splitlines():
-        if "%s->DR" % periph not in line:
+        if f"{periph}->DR" not in line:
             continue
-        if re.search(r"%s->DR\s*=" % re.escape(periph), line):
+        if re.search(rf"{re.escape(periph)}->DR\s*=", line):
             continue
         reads.append(line.strip())
     return reads
@@ -178,7 +178,7 @@ class SampleDriftGuardTests(unittest.TestCase):
                 self.assertIsNotNone(body, name + ": burst 未找到")
                 self.assertTrue(
                     _dr_reads(body, periph),
-                    "%s: 样例 burst 全文无 ->DR 读 (H-3 未落到样例)" % name)
+                    f"{name}: 样例 burst 全文无 ->DR 读 (H-3 未落到样例)")
 
     def test_spi_samples_are_in_factory_sweep(self):
         # 契约 4: 三个样例目录必须仍在样例工厂巡检范围内 (目录存在 +

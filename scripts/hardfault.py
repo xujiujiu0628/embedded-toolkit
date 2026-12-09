@@ -316,8 +316,8 @@ def _map_degradation_note(map_path: str, symbols: list) -> str | None:
     if symbols:
         return None
     why = "文件不存在" if not os.path.exists(map_path) else "无全局符号"
-    return ("符号表为空 (%s: %s) — 地址解析已降级, 诊断仅寄存器级可信 "
-            "(F-005)" % (map_path, why))
+    return (f"符号表为空 ({map_path}: {why}) — 地址解析已降级, 诊断仅寄存器级可信 "
+            "(F-005)")
 
 
 _GCC_SYM_RE = re.compile(r"^\s+0x([0-9a-fA-F]{1,16})\s+([A-Za-z_][A-Za-z0-9_.]*)$")

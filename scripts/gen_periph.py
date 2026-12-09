@@ -181,12 +181,10 @@ def _hclk_precondition_note(hclk_mhz: int, pclk1_mhz: int | None = None,
         return []
     if pclk1_mhz is None and pclk2_mhz is None:
         # F-110 原文 (hclk 非默认) — 逐字节保持
-        return [" * 时钟前提 (F-110): HCLK=%dMHz 按标准 APB 分频推导" % hclk_mhz,
-                " *   APB1=%d/APB2=%d MHz (HPRE=1/PPRE2=1/PPRE1=2, TIM×2"
-                " §7.3.7); 异常分频请显式传 --tim-clk 或手改。"
-                % (hclk_mhz // 2, hclk_mhz)]
-    lines = [" * 时钟前提 (WB-20260920-01): HCLK=%dMHz, 显式 PCLK 覆盖生效"
-             % hclk_mhz]
+        return [f" * 时钟前提 (F-110): HCLK={hclk_mhz}MHz 按标准 APB 分频推导",
+                f" *   APB1={hclk_mhz // 2}/APB2={hclk_mhz} MHz (HPRE=1/PPRE2=1/PPRE1=2, TIM×2"
+                " §7.3.7); 异常分频请显式传 --tim-clk 或手改。"]
+    lines = [f" * 时钟前提 (WB-20260920-01): HCLK={hclk_mhz}MHz, 显式 PCLK 覆盖生效"]
     if pclk1_mhz is not None:
         tim = tim_kernel_clock_mhz(hclk_mhz, pclk1_mhz)
         if pclk1_mhz == hclk_mhz // 2:
@@ -195,14 +193,14 @@ def _hclk_precondition_note(hclk_mhz: int, pclk1_mhz: int | None = None,
             premise = "PPRE1=1, ×2 不适用"
         else:
             premise = "PPRE1≠1, ×2 (分频器原值不可知, 按整数 pclk1 前提)"
-        lines.append(" *   PCLK1=%dMHz (--pclk1); TIM2~4 内核=%dMHz (%s,"
-                     " §7.3.7)" % (pclk1_mhz, tim, premise))
+        lines.append(f" *   PCLK1={pclk1_mhz}MHz (--pclk1); TIM2~4 内核={tim}MHz ({premise},"
+                     " §7.3.7)")
     else:
-        lines.append(" *   PCLK1=%dMHz (PPRE1=2 推导)" % (hclk_mhz // 2))
+        lines.append(f" *   PCLK1={hclk_mhz // 2}MHz (PPRE1=2 推导)")
     if pclk2_mhz is not None:
-        lines.append(" *   PCLK2=%dMHz (--pclk2)" % pclk2_mhz)
+        lines.append(f" *   PCLK2={pclk2_mhz}MHz (--pclk2)")
     else:
-        lines.append(" *   PCLK2=%dMHz (PPRE2=1 推导)" % hclk_mhz)
+        lines.append(f" *   PCLK2={hclk_mhz}MHz (PPRE2=1 推导)")
     return lines
 
 # ---- 引脚号提取 ----
@@ -1250,8 +1248,7 @@ GPIO 模式 (F-103: 由 --mode choices 强制, 未知模式报错):
     # 先例不动 (库调用方域纪律由生成函数 F-111 层管辖)。
     if (args.type in ("pwm", "timer-int")
             and args.timer not in registered_timers):
-        _emit("/* ERROR: 非法 --timer %r, 已登记集: %s */"
-              % (args.timer, ", ".join(registered_timers)))
+        _emit(f'/* ERROR: 非法 --timer {args.timer!r}, 已登记集: {", ".join(registered_timers)} */')
 
     if args.type == "gpio":
         if not args.pin:
@@ -1296,8 +1293,7 @@ GPIO 模式 (F-103: 由 --mode choices 强制, 未知模式报错):
         # /16 违反 F-103 "非法值禁止静默回落默认" 统一纪律 —— 改显式 ERROR→rc=1,
         # 复用 _emit 的 "/* ERROR" 出口 (机器消费方按退出码判失败)。
         if args.baud_div not in SPI_BAUD_DIV:
-            _emit("/* ERROR: 非法 --baud-div %r, 合法值: %s */"
-                  % (args.baud_div, sorted(SPI_BAUD_DIV)))
+            _emit(f"/* ERROR: 非法 --baud-div {args.baud_div!r}, 合法值: {sorted(SPI_BAUD_DIV)} */")
         _emit(gen_spi(args.spi, args.spi_mode, args.nss, args.sck,
                       args.miso, args.mosi, args.baud_div, args.hclk,
                       args.pclk1, args.pclk2))

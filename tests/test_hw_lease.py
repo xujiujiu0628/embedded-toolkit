@@ -177,12 +177,12 @@ class CrashRecoveryTests(unittest.TestCase):
     def test_killed_holder_lock_is_reacquirable(self):
         env = dict(os.environ, ETK_DEVICE_LOCK_DIR=self.lock_dir)
         code = (
-            "import sys, time; sys.path.insert(0, r'%s');\n"
+            f"import sys, time; sys.path.insert(0, r'{_SCRIPTS_DIR}');\n"
             "import hw_lease\n"
             "rs = hw_lease.acquire(purpose='crasher')\n"
             "assert rs['ok'], rs\n"
             "print('locked', flush=True)\n"
-            "time.sleep(60)\n" % _SCRIPTS_DIR)
+            "time.sleep(60)\n")
         proc = subprocess.Popen([sys.executable, "-c", code], env=env,
                                 stdout=subprocess.PIPE, text=True,
                                 encoding="utf-8", errors="replace")

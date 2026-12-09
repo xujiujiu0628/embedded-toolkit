@@ -63,7 +63,7 @@ def _git(repo, *args, check=True):
                        capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=120)
     if check and r.returncode != 0:
-        raise RuntimeError("git %s 失败: %s" % (" ".join(args), (r.stderr or "").strip()))
+        raise RuntimeError(f'git {" ".join(args)} 失败: {(r.stderr or "").strip()}')
     return r.stdout
 
 
@@ -102,7 +102,7 @@ def _l2_hit(line):
 def _base_has_rule(repo, base, path, rule_name):
     """基础版本的该文件里是否已存在同规则（内容导向降级判据）。"""
     try:
-        content = _git(repo, "show", "%s:%s" % (base, path), check=True)
+        content = _git(repo, "show", f"{base}:{path}", check=True)
     except RuntimeError:
         return False  # 基础版本无此文件 = 新增 → 无降级资格
     pats = dict(L2_COMPILED)[rule_name]
@@ -111,7 +111,7 @@ def _base_has_rule(repo, base, path, rule_name):
 
 def _touching_commits(repo, base, branch, path):
     """哪些 commit 动了该路径（返回短 sha 列表，旧→新）。"""
-    out = _git(repo, "log", "%s..%s" % (base, branch), "--reverse",
+    out = _git(repo, "log", f"{base}..{branch}", "--reverse",
                "--format=%h", "--", path)
     return [s for s in out.split() if s]
 
@@ -120,10 +120,10 @@ def guard(repo, branch, base="master"):
     # 预检：两端可解析
     for ref in (base, branch):
         if not _git(repo, "rev-parse", "--verify", "--quiet", ref + "^{commit}").strip():
-            raise RuntimeError("分支/基线不存在: %s" % ref)
+            raise RuntimeError(f"分支/基线不存在: {ref}")
 
     changed = [_norm(p) for p in _git(repo, "diff", "--name-only",
-                                      "%s...%s" % (base, branch)).splitlines() if p.strip()]
+                                      f"{base}...{branch}").splitlines() if p.strip()]
 
     blocked, warnings = [], []
 
@@ -137,7 +137,7 @@ def guard(repo, branch, base="master"):
                             "evidence": "(文件位于禁改区)"})
 
     # ---- L2：逐 commit 扫新增行 ----
-    log = _git(repo, "log", "%s..%s" % (base, branch), "--reverse",
+    log = _git(repo, "log", f"{base}..{branch}", "--reverse",
                "--format=@@COMMIT@@ %H %h", "-p")
     short = None
     cur_file = None
@@ -197,13 +197,12 @@ def main(argv=None):
     try:
         v = guard(args.repo, args.branch, args.base)
     except RuntimeError as e:
-        print("guard 错误: %s" % e, file=sys.stderr)
+        print(f"guard 错误: {e}", file=sys.stderr)
         return 2
 
     print(json.dumps(v, ensure_ascii=False, indent=2))
     if not args.json:
-        print("\n== verdict: %s | blocked=%d warnings=%d ==" %
-              (v["verdict"], len(v["blocked"]), len(v["warnings"])), file=sys.stderr)
+        print(f'\n== verdict: {v["verdict"]} | blocked={len(v["blocked"])} warnings={len(v["warnings"])} ==', file=sys.stderr)
     return 1 if v["verdict"] == "blocked" else 0
 
 

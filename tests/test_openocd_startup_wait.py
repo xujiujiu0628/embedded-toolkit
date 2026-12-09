@@ -159,7 +159,7 @@ class _FirehoseProc:
 
     def __init__(self, n):
         lines = ["Listening on port 3333 for gdb connections\n"]
-        lines += ["drain line %d %s\n" % (i, "x" * 80) for i in range(n)]
+        lines += [f"drain line {i} {'x' * 80}\n" for i in range(n)]
         self._it = iter(lines)
         self.stderr = self
         self.drained = threading.Event()
