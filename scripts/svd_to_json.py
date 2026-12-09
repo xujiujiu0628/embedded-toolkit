@@ -426,7 +426,7 @@ def extract_single(svd_path, target_periph):
     缺定义) 时响亮告警 stderr, 不再静默回空表。"""
     name_map = {}
     target_elem = None
-    for event, elem in ET.iterparse(svd_path, events=('end',)):
+    for _, elem in ET.iterparse(svd_path, events=('end',)):
         if elem.tag != 'peripheral':
             continue
         name_elem = elem.find('name')
@@ -454,7 +454,7 @@ def extract_single(svd_path, target_periph):
 def list_peripherals(svd_path):
     """List all peripheral names in the SVD file."""
     names = []
-    for event, elem in ET.iterparse(svd_path, events=('end',)):
+    for _, elem in ET.iterparse(svd_path, events=('end',)):
         if elem.tag == 'peripheral':
             name_elem = elem.find('name')
             if name_elem is not None and name_elem.text:

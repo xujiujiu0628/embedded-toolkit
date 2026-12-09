@@ -566,8 +566,10 @@ def gen_adc(adc: str, ch: int, pin: str, hclk_mhz: int = 72,
     # (实测 hclk∈{29,57,58,59} 越限)。72 下两式选档与显示值完全一致。
     pclk2 = apb_clock_mhz(hclk_mhz, "APB2", pclk2_mhz=pclk2_mhz)
     # (ADCPRE 位值, 分频数) — RM0008 CFGR ADCPRE[1:0]: 00=/2 01=/4 10=/6 11=/8
-    for bits, div in ((0, 2), (1, 4), (2, 6), (3, 8)):
-        if pclk2 <= 14 * div:
+    bits, div = 3, 8
+    for cand_bits, cand_div in ((0, 2), (1, 4), (2, 6), (3, 8)):
+        if pclk2 <= 14 * cand_div:
+            bits, div = cand_bits, cand_div
             break
     if pclk2 % div == 0:
         adc_clk_s = f"{pclk2 // div}"          # 整除: 纯整数, 72 下逐字节不变

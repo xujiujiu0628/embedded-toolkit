@@ -136,7 +136,7 @@ class SkeletonTests(unittest.TestCase):
 
     def test_connect_serial_warns_when_mux_used(self):
         ser = mock.Mock()
-        setattr(ser, "_serial_skill_using_mux", True)
+        ser._serial_skill_using_mux = True
         err = io.StringIO()
         with mock.patch.object(serial_runtime, "open_serial_port",
                                return_value=ser) as m_open, \
