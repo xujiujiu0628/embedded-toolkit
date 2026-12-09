@@ -8,6 +8,7 @@
 """
 
 
+import io
 import json
 import os
 import shutil
@@ -16,12 +17,10 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest import mock
-import io
-from contextlib import redirect_stderr
-from types import SimpleNamespace
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))

@@ -27,7 +27,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import serial_scan  # noqa: E402
 
-
 # ── merged from tests/test_f238_serial_scan.py ──
 
 def _run_main(argv, ports, err="", mux=None):

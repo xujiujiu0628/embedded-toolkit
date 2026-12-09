@@ -26,7 +26,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import serial_send  # noqa: E402
 
-
 # ── merged from tests/test_f238_serial_send.py ──
 
 class _FakeSerial:

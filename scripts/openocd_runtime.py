@@ -14,13 +14,31 @@ from shutil import which
 from typing import Any
 
 from runtime_common import (  # noqa: F401  (再导出: 保持 mod.X 调用面, F-029)
-    JSONCorruptError, OpenocdCfgError, _first_resolved, build_artifacts,
-    compact_dict, get_state_entry, hidden_subprocess_kwargs, is_missing,
-    load_json_file, load_json_strict, load_skill_section,
-    load_workspace_state, load_workspace_state_for_update, make_result,
-    make_timing, normalize_path, now_iso, output_json, parameter_context,
-    project_config_file, resolve_openocd_cfg, save_json_file,
-    save_skill_section, save_workspace_state, update_state_entry,
+    JSONCorruptError,
+    OpenocdCfgError,
+    _first_resolved,
+    build_artifacts,
+    compact_dict,
+    get_state_entry,
+    hidden_subprocess_kwargs,
+    is_missing,
+    load_json_file,
+    load_json_strict,
+    load_skill_section,
+    load_workspace_state,
+    load_workspace_state_for_update,
+    make_result,
+    make_timing,
+    normalize_path,
+    now_iso,
+    output_json,
+    parameter_context,
+    project_config_file,
+    resolve_openocd_cfg,
+    save_json_file,
+    save_skill_section,
+    save_workspace_state,
+    update_state_entry,
     workspace_root,
 )
 
@@ -363,7 +381,7 @@ _ITM_CRITICAL_KEYWORDS = [
 _PUMP_EOF = object()  # stderr EOF 哨兵
 
 
-def _start_stderr_pump(proc: subprocess.Popen) -> "queue.Queue":
+def _start_stderr_pump(proc: subprocess.Popen) -> queue.Queue:
     q: queue.Queue = queue.Queue(maxsize=1000)
 
     def _pump():
@@ -470,7 +488,7 @@ def wait_itm_ready(proc: subprocess.Popen, trace_port: int, timeout: int = 15) -
     return ready, lines
 
 
-def _drain_queue(q: "queue.Queue", eof_wait: float = 2.0) -> list[str]:
+def _drain_queue(q: queue.Queue, eof_wait: float = 2.0) -> list[str]:
     """排空到 EOF 哨兵 (进程已退/流已关的收尾路径)。
 
     不等哨兵直接 get_nowait 会与 pump 线程竞态丢行——旧版此处是阻塞的

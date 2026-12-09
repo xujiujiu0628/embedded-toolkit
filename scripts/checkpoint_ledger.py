@@ -23,7 +23,6 @@ from runtime_common import (
 )
 from wb_common import atomic_write_json
 
-
 # F-047: 进度台账 (2026-09-02 方案四-2)
 #   - checkpoints.jsonl: append-only, 8 字段 (ts/git_head/git_branch/status/
 #     duration_sec/origin/step_keys/contract_hashes) — 审计链

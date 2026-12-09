@@ -36,9 +36,8 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
-import verify  # noqa: E402
 import doctor  # noqa: E402  (F-058: doctor 家族拆分件)
-
+import verify  # noqa: E402
 
 SCRIPTS = os.path.dirname(os.path.abspath(verify.__file__))
 REPO_ROOT = os.path.dirname(SCRIPTS)

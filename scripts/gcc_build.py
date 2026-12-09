@@ -28,14 +28,17 @@ import sys
 import time
 from pathlib import Path
 
-
 ROOT_DIR = Path(__file__).resolve().parents[1]  # embedded-toolkit/ (machine.json 所在)
 SCRIPTS_DIR = Path(__file__).resolve().parent     # F-236: 兄弟模块所在目录
 for _p in (SCRIPTS_DIR, ROOT_DIR):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from wb_common import file_lock, load_machine  # noqa: E402  (单一实现, 含 example 回退链; file_lock = F-219 D3 跨进程 RMW 锁)
+from wb_common import (  # noqa: E402  (单一实现, 含 example 回退链; file_lock = F-219 D3 跨进程 RMW 锁)
+    file_lock,
+    force_utf8_streams,  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+    load_machine,
+)
 from wb_runtime import (  # noqa: E402
     JSONCorruptError,
     hidden_subprocess_kwargs,
@@ -45,10 +48,9 @@ from wb_runtime import (  # noqa: E402
     now_iso,
     output_json,
     save_json_file,
-    workspace_root,
     update_state_entry,
+    workspace_root,
 )
-from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 MAKE_JOBS = 8
 

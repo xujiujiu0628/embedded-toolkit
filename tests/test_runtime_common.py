@@ -31,7 +31,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import runtime_common  # noqa: E402
 
-
 # ── merged from tests/test_f244_runtime_common.py ──
 
 class JsonStrictTests(unittest.TestCase):

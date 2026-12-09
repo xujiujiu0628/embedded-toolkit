@@ -27,7 +27,10 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from wb_common import (  # F-157: 三份 load_ref 收编; F-203: UTF-8 咒语收编
-    TOOLKIT_ROOT, force_utf8_streams, load_ref)
+    TOOLKIT_ROOT,
+    force_utf8_streams,
+    load_ref,
+)
 
 PIN_MAPPING_PATH = os.path.join(TOOLKIT_ROOT, "data", "pin-mapping-f103.json")
 

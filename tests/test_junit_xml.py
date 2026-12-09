@@ -18,7 +18,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 from xml.etree import ElementTree as ET
 

@@ -267,6 +267,7 @@ class SaveSkillSectionLockTests(unittest.TestCase):
     def test_still_preserves_corrupt_refusal(self):
         """F-020 契约不回归: 损坏时拒绝写回并返 None(加锁不得吞掉该行为)。"""
         import tempfile
+
         from runtime_common import JSONCorruptError
         with tempfile.TemporaryDirectory() as td:
             cfg = os.path.join(td, "config.json")

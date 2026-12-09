@@ -15,23 +15,21 @@ r"""F-237: phase_minus_one 的 CLI、占用表三态与裁定出口补测。
 """
 
 
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-from contextlib import redirect_stderr
-import io
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import phase_minus_one  # noqa: E402
-
 
 # ── merged from tests/test_f237_phase_minus_one.py ──
 

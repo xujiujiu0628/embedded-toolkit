@@ -16,21 +16,20 @@ r"""F-244: verify.py 的脚本执行封装 / 构建分析步骤 / 信封与预�
 
 
 import io
+import json
 import os
 import sys
+import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from unittest import mock
-import tempfile
-import json
-import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import verify  # noqa: E402
-
 
 # ── merged from tests/test_f244_verify.py ──
 

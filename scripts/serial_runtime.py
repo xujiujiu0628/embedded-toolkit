@@ -13,17 +13,32 @@ from typing import Any
 from runtime_common import (  # noqa: F401  (再导出: 保持 mod.X 调用面, F-029)
     # normalize_path 不并入: serial 自带独立契约 (可带 base、相对输入不 resolve), 见 F-029 T3 裁决
     # output_json 不并入: F-156 起 serial 族用本模块 buffer 直写规范版 (字节契约锁死)
-    JSONCorruptError, _first_resolved, _serialize_state_value, is_missing,
+    JSONCorruptError,
+    _first_resolved,
+    _serialize_state_value,
     hidden_subprocess_kwargs,  # F-133/i: serial_mux Popen 控制台窗抑制
-    load_json_file, load_json_strict, load_skill_section, load_workspace_state,
-    load_workspace_state_for_update, now_iso,
-    project_config_file, save_json_file, save_skill_section,
+    is_missing,
+    load_json_file,
+    load_json_strict,
+    load_skill_section,
+    load_workspace_state,
+    load_workspace_state_for_update,
+    now_iso,
+    project_config_file,
+    save_json_file,
+    save_skill_section,
     state_write_lock,  # F-127 (工单 P1-3): serial_mux 读改写锁
     workspace_root,
 )
-from runtime_common import make_result as _common_make_result  # F-029 T3: serial 适配器转调目标
-from runtime_common import save_workspace_state as _common_save_workspace_state  # F-029 T4: 序列化钩子绑定
-from runtime_common import update_state_entry as _common_update_state_entry  # F-029 T4: 序列化钩子绑定
+from runtime_common import (
+    make_result as _common_make_result,  # F-029 T3: serial 适配器转调目标
+)
+from runtime_common import (
+    save_workspace_state as _common_save_workspace_state,  # F-029 T4: 序列化钩子绑定
+)
+from runtime_common import (
+    update_state_entry as _common_update_state_entry,  # F-029 T4: 序列化钩子绑定
+)
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 SKILL_NAME = "serial"

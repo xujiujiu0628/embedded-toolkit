@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+
 # F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
 # 显式自引导，隔离模式下也能解析同目录兄弟模块。
 from pathlib import Path as _Path

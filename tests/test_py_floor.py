@@ -50,8 +50,8 @@ Notably, **nested strings, comments, and backslashes** are now permitted."
 import glob
 import io
 import os
-import unittest
 import tokenize
+import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN_DIRS = ("scripts", "tests")

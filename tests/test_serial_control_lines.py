@@ -31,7 +31,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
-import serial_mux      # noqa: E402
+import serial_mux  # noqa: E402
 import serial_runtime  # noqa: E402
 
 

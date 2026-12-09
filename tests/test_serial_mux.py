@@ -18,20 +18,19 @@ r"""F-238: serial_mux 的端口探测、状态查询、停止与 CLI 派发补�
 
 import io
 import os
-import sys
-import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from unittest import mock
 import socket
+import sys
 import tempfile
 import types
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import serial_mux  # noqa: E402
-
 
 # ── merged from tests/test_f238_serial_mux.py ──
 
@@ -302,7 +301,7 @@ class _FakeServerSock:
     def accept(self):
         if self.accept_side_effect:
             raise self.accept_side_effect
-        raise socket.timeout()
+        raise TimeoutError()
 
     def close(self):
         self.closed = True
@@ -334,7 +333,7 @@ class _FakeClient:
     def recv(self, _n):
         if self.chunks:
             return self.chunks.pop(0)
-        raise socket.timeout()
+        raise TimeoutError()
 
     def sendall(self, data):
         self.sent.append(data)

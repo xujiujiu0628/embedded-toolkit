@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """F-016 回归: 采集窗超时可进契约 (2026-08-30 插板终判当日三轮空采实锤)。
 
 优先级: CLI --timeout > config capture.duration_sec > 默认 10。

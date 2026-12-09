@@ -20,6 +20,7 @@ checkpoints.jsonl (F-047 落盘) 自动累计; 工具自身用 mock 数据自检
 """
 
 
+import io
 import json
 import os
 import shutil
@@ -27,7 +28,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import io
 from contextlib import redirect_stderr, redirect_stdout
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(

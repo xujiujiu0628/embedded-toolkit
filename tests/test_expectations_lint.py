@@ -8,6 +8,7 @@ min/max/xfail 全字段面); 真档冒烟改为环境变量 ETK_SMOKE_EXPECTATIO
 """
 
 
+import io
 import json
 import os
 import shutil
@@ -15,7 +16,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import io
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 

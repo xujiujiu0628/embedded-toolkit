@@ -17,20 +17,24 @@ import contextlib
 import json
 import os
 import sys
-from dataclasses import dataclass, field, asdict
 
 # F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
 # 显式自引导，隔离模式下也能解析同目录兄弟模块。
 import sys as _sys
+from dataclasses import asdict, dataclass, field
 from pathlib import Path as _Path
 
 _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from wb_common import (atomic_write_json, file_lock,  # F-270: 跨进程锁
-                       find_project_root, force_utf8_streams)  # F-157 收编
 from runtime_common import now_iso  # F-157: UTC+8 本地版收编共享层
+from wb_common import (  # F-270: 跨进程锁
+    atomic_write_json,
+    file_lock,
+    find_project_root,  # F-157 收编
+    force_utf8_streams,
+)
 
 
 def _project_feedback_dir():
@@ -92,7 +96,7 @@ def _load_json_or_rebuild(path: str, empty: dict, what: str) -> dict:
     if not os.path.exists(path):
         return empty
     try:
-        with open(path, 'r', encoding='utf-8') as f:
+        with open(path, encoding='utf-8') as f:
             return json.load(f)
     except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
         bak = path + ".corrupt"
@@ -300,7 +304,7 @@ def find_similar(error_code: str) -> list[dict]:
             eid = event_summary["id"]
             event_path = os.path.join(_feedback_dir(), "events", f"{eid}.json")
             if os.path.exists(event_path):
-                with open(event_path, 'r', encoding='utf-8') as f:
+                with open(event_path, encoding='utf-8') as f:
                     full = json.load(f)
                 results.append({
                     "id": eid,

@@ -24,19 +24,21 @@ import argparse
 import json
 import os
 import sys
-import xml.etree.ElementTree as ET
 
 # F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
 # 显式自引导，隔离模式下也能解析同目录兄弟模块。
 import sys as _sys
+import xml.etree.ElementTree as ET
 from pathlib import Path as _Path
 
 _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from wb_common import atomic_write_json
-from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+from wb_common import (
+    atomic_write_json,
+    force_utf8_streams,  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+)
 
 
 def parse_bit_range(bit_range_str):
@@ -302,7 +304,7 @@ def merge_into_ref(all_data: dict, ref_path: str) -> tuple[int, int]:
     见 test_f195_robustness_misc)。_meta 缺键/非对象 → 显式 ValueError,
     不再裸 KeyError 双下标。F-198 T2: peripherals 缺键/非对象同式收口
     (旧裸下标 :273 对缺键即裸 KeyError, 无可行动提示)。"""
-    with open(ref_path, 'r', encoding='utf-8') as f:
+    with open(ref_path, encoding='utf-8') as f:
         ref = json.load(f)
 
     existing = ref.get("peripherals")
