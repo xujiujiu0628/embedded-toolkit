@@ -5,13 +5,13 @@ C1/C2/C3 三判各正反钉 + 解析边界 (围栏/全半角冒号) + 旧清单�
 """
 
 
+import io
 import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
-import io
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 

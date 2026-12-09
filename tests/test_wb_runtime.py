@@ -25,7 +25,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import wb_runtime  # noqa: E402
 
-
 # ── merged from tests/test_f245_tail.py ──
 
 class WbRuntimeTests(unittest.TestCase):

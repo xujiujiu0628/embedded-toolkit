@@ -13,6 +13,7 @@ r"""F-237: svd_to_json 的 CLI 与解析基元补测。
 """
 
 
+import io
 import json
 import os
 import subprocess
@@ -20,16 +21,13 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
-import io
-from contextlib import redirect_stdout
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import svd_to_json  # noqa: E402
-
 
 # ── merged from tests/test_f237_svd_to_json.py ──
 

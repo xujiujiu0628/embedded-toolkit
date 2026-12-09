@@ -26,8 +26,10 @@ _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from wb_common import TOOLKIT_ROOT
-from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+from wb_common import (
+    TOOLKIT_ROOT,
+    force_utf8_streams,  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+)
 
 # Windows 盘符路径 / POSIX 家目录族路径 → <path>
 _DRIVE_PATH_RE = re.compile(r"[A-Za-z]:[\\/][^\s\"'<>|*?\]\)]*")

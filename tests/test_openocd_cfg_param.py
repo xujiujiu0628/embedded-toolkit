@@ -19,10 +19,11 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
+import json  # noqa: E402
+
 import capture_rtt  # noqa: E402
 import capture_semihosting  # noqa: E402
 import hardfault  # noqa: E402
-import json  # noqa: E402
 import openocd_run  # noqa: E402
 import openocd_runtime  # noqa: E402
 import physical_gate  # noqa: E402

@@ -65,7 +65,7 @@ def _rtt_read_until_prompt(sock: socket.socket) -> str:
             if not chunk:
                 return buf.decode("utf-8", errors="replace").strip()
             buf += chunk
-        except socket.timeout:
+        except TimeoutError:
             return buf.decode("utf-8", errors="replace").strip()
 
 
@@ -201,7 +201,7 @@ def step_capture_rtt(timeout_s: int, rtt_cfg: dict, workspace=None) -> dict:
                     if chunk:
                         buf += chunk
                         last_data_at = time.time()
-                except socket.timeout:
+                except TimeoutError:
                     pass
             data_sock.close()
 

@@ -13,14 +13,15 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import gcc_build  # noqa: E402
+
 
 class ModuleImportSafetyTests(unittest.TestCase):
     def test_time_bound_at_module_level(self):
@@ -95,6 +96,7 @@ class MakeTimingScaleTests(unittest.TestCase):
 
     def test_timing_ms_is_milliseconds_not_seconds(self):
         import time as _time
+
         from runtime_common import make_timing
         started_at = "2026-09-09T12:00:00+08:00"
         started_ts = _time.time()

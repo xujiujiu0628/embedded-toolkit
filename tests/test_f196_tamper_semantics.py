@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 r"""F-196 防篡改与语义面钉 (WB-20260927-04, WB-05 M-6/L-2/L-7/L-8/L-9/L-10/L-11 + N-3)。
 
 语义件红线: claim 与实现对齐工程, 两头双向钉——
@@ -128,7 +127,7 @@ class R8R6TamperSemanticsTests(unittest.TestCase):
         rec = self._record()
         self._write(rec)
         with open(os.path.join(self.ws, ".workbench", "releases",
-                               "v1.1.0.json"), "r", encoding="utf-8") as f:
+                               "v1.1.0.json"), encoding="utf-8") as f:
             tampered = json.load(f)
         tampered["evidence"] = "production_approved"
         tampered["production_approved_at"] = "2026-09-27T09:00:00+08:00"
@@ -145,7 +144,7 @@ class R8R6TamperSemanticsTests(unittest.TestCase):
         rec["production_approved_at"] = "2026-09-27T09:00:00+08:00"
         self._write(rec)
         with open(os.path.join(self.ws, ".workbench", "releases",
-                               "v1.1.0.json"), "r", encoding="utf-8") as f:
+                               "v1.1.0.json"), encoding="utf-8") as f:
             tampered = json.load(f)
         tampered["production_approved_at"] = "2020-01-01T00:00:00+08:00"
         with open(os.path.join(self.ws, ".workbench", "releases",
@@ -196,7 +195,7 @@ class R8R6TamperSemanticsTests(unittest.TestCase):
         rec = self._record()
         self._write(rec)
         with open(os.path.join(self.ws, ".workbench", "releases",
-                               "v1.1.0.json"), "r", encoding="utf-8") as f:
+                               "v1.1.0.json"), encoding="utf-8") as f:
             edited = json.load(f)
         edited["branch"] = "tampered"   # 无害字段改动 = 工作树脏
         with open(os.path.join(self.ws, ".workbench", "releases",
@@ -278,7 +277,7 @@ class FixedPinsTriStateTests(unittest.TestCase):
 
     def test_valid_pins_unchanged(self):
         self._pins_file(
-            '{"PC13": "LED heartbeat (GPIO Output)"}'.encode("utf-8"))
+            b'{"PC13": "LED heartbeat (GPIO Output)"}')
         out = phase_minus_one.check_pin_conflicts(
             ["PC13"], "USART1", phase_minus_one.load_fixed_pins(self.ws))
         self.assertEqual(out["status"], "CONFLICT")
@@ -508,7 +507,7 @@ class FixtureShaRawBytesTests(unittest.TestCase):
 
     def test_normal_json_hash_unchanged(self):
         # 合法 UTF-8 JSON: 解码-再编码本为恒等 → 修前修后同值 (历史档案零翻动)
-        payload = '{"builder": "gcc", "note": "中文"}'.encode("utf-8")
+        payload = '{"builder": "gcc", "note": "中文"}'.encode()
         repo, fdir = self._make_repo(payload)
         with mock.patch.object(doctor, "TOOLKIT_ROOT", repo):
             out = doctor._fixture_main_sha(fdir)

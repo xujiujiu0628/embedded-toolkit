@@ -50,7 +50,9 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from expectations import (  # F-157 (P2-3): E2~E8/E12/E13/E15 判据单一事实源
-    check_forbidden_fields, item_rule_errors)
+    check_forbidden_fields,
+    item_rule_errors,
+)
 from wb_common import find_project_root, force_utf8_streams
 
 

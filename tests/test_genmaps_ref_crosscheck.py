@@ -83,16 +83,15 @@ class TimBusCrosscheckTests(unittest.TestCase):
             rel_bus = rel.get("bus")
             if rel_bus is not None and rel_bus != bus:
                 problems.append(
-                    "tim_bus.{0}={1!r} 但 _relationships.{0}.bus={2!r}".format(
-                        key, bus, rel_bus))
+                    f"tim_bus.{key}={bus!r} 但 _relationships.{key}.bus={rel_bus!r}")
             clock = rel.get("clock") or {}
             reg = clock.get("rcc_register")
             if reg is not None:
                 reg_bus = _ENR_TO_BUS.get(reg)
                 if reg_bus is None:
                     problems.append(
-                        "tim_bus.{0}: clock.rcc_register={1!r} 不在互证寄存"
-                        "器集 {2}".format(key, reg, sorted(_ENR_TO_BUS)))
+                        f"tim_bus.{key}: clock.rcc_register={reg!r} 不在互证寄存"
+                        f"器集 {sorted(_ENR_TO_BUS)}")
                 elif reg_bus != bus:
                     problems.append(
                         "tim_bus.{0}={1!r} 但 {2}[{3}]={4} 属 {5}".format(
@@ -130,8 +129,8 @@ class TimIrqCrosscheckTests(unittest.TestCase):
             rel_num = (rel.get("irq") or {}).get("number")
             if rel_num != num:
                 problems.append(
-                    "tim_irq.{0}={1} 但 _relationships.{0}.irq.number="
-                    "{2!r}".format(key, num, rel_num))
+                    f"tim_irq.{key}={num} 但 _relationships.{key}.irq.number="
+                    f"{rel_num!r}")
             ints = self.ref["peripherals"].get(key, {}).get("interrupts") or []
             int_nums = {i.get("value") for i in ints if isinstance(i, dict)}
             if int_nums and num not in int_nums:
@@ -178,9 +177,7 @@ class TimClockBitCrosscheckTests(unittest.TestCase):
                      if isinstance(info, dict)}
             if bit_name not in names:
                 problems.append(
-                    "tim_clock_bit.{0}={1!r} 不在 RCC {2}ENR 位名集 {3}".format(
-                        key, bit_name, bus,
-                        sorted(n for n in names if n)))
+                    f"tim_clock_bit.{key}={bit_name!r} 不在 RCC {bus}ENR 位名集 {sorted(n for n in names if n)}")
         self.assertEqual(
             problems, [],
             "tim_clock_bit 位名在 RCC 位表不存在:\n" + "\n".join(problems))
@@ -207,14 +204,14 @@ class TimChPinsCrosscheckTests(unittest.TestCase):
             ch_info = (rel.get("pins") or {}).get(f"CH{ch}")
             if ch_info is None:
                 problems.append(
-                    "tim_ch_pins.{0}={1!r} 但 _relationships.{2}.pins 无 "
-                    "CH{3}".format(key, pin, timer, ch))
+                    f"tim_ch_pins.{key}={pin!r} 但 _relationships.{timer}.pins 无 "
+                    f"CH{ch}")
                 continue
             want = f"P{ch_info.get('port')}{ch_info.get('pin')}"
             if want != pin:
                 problems.append(
-                    "tim_ch_pins.{0}={1!r} 但 _relationships.{2}.pins.CH{3}="
-                    "{4!r}".format(key, pin, timer, ch, want))
+                    f"tim_ch_pins.{key}={pin!r} 但 _relationships.{timer}.pins.CH{ch}="
+                    f"{want!r}")
         self.assertEqual(
             problems, [],
             "tim_ch_pins 与 _relationships.pins 矛盾:\n" + "\n".join(problems))
@@ -247,8 +244,8 @@ class TimIrqNameCrosscheckTests(unittest.TestCase):
             rel_name = (rel.get("irq") or {}).get("name")
             if rel_name != name:
                 problems.append(
-                    "tim_irq_name.{0}={1!r} 但 _relationships.{0}.irq.name="
-                    "{2!r}".format(key, name, rel_name))
+                    f"tim_irq_name.{key}={name!r} 但 _relationships.{key}.irq.name="
+                    f"{rel_name!r}")
         self.assertEqual(
             problems, [],
             "tim_irq_name 与 ref.json 矛盾 (发射名必须是 CMSIS 实名):\n"

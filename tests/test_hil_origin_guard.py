@@ -25,8 +25,8 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
-import verify  # noqa: E402  (F-054 后 import 期零 IO)
 import hw_lease  # noqa: E402  (F-131: LEASE_FILE 重定向目标)
+import verify  # noqa: E402  (F-054 后 import 期零 IO)
 
 
 class EnforceHilOriginTests(unittest.TestCase):
@@ -143,7 +143,7 @@ class MainFlowGuardTests(unittest.TestCase):
     def _run_main_with(self, argv_extra):
         """调 main() 一次, 用 mock 阻断外部子工具."""
         import io
-        from contextlib import redirect_stdout, redirect_stderr
+        from contextlib import redirect_stderr, redirect_stdout
         # 把 worktree 的 .workbench 作为 cwd
         old_cwd = os.getcwd()
         os.chdir(self.ws)

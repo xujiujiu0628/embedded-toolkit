@@ -27,13 +27,13 @@ SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts")
 sys.path.insert(0, SCRIPTS_DIR)
 
-import wb_runtime  # noqa: E402
-import openocd_runtime  # noqa: E402
-import serial_runtime  # noqa: E402
-import runtime_common  # noqa: E402  (F-029 T2 起 save_json_file 的 os.replace 住在这里)
-import gcc_build  # noqa: E402
-import wb_common  # noqa: E402
 import feedback_db  # noqa: E402  (F-157: 原子写收编卫兵扩展)
+import gcc_build  # noqa: E402
+import openocd_runtime  # noqa: E402
+import runtime_common  # noqa: E402  (F-029 T2 起 save_json_file 的 os.replace 住在这里)
+import serial_runtime  # noqa: E402
+import wb_common  # noqa: E402
+import wb_runtime  # noqa: E402
 
 RUNTIMES = [wb_runtime, openocd_runtime, serial_runtime]
 CORRUPT = "{ 不是 JSON"

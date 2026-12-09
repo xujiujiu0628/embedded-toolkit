@@ -20,12 +20,12 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
-import serial_hex       # noqa: E402
-import serial_log       # noqa: E402
-import serial_monitor   # noqa: E402
-import serial_runtime   # noqa: E402
-import serial_scan      # noqa: E402
-import serial_send      # noqa: E402
+import serial_hex  # noqa: E402
+import serial_log  # noqa: E402
+import serial_monitor  # noqa: E402
+import serial_runtime  # noqa: E402
+import serial_scan  # noqa: E402
+import serial_send  # noqa: E402
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts")

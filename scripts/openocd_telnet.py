@@ -18,17 +18,19 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from openocd_runtime import (
-    resolve_openocd_params,  # noqa: F401  (F-091 再导出, 调用面不变)
-    start_openocd_server,  # noqa: F401  (F-091 再导出, 调用面不变)
     build_openocd_cmd,  # noqa: F401  (F-123 再导出, 调用面不变)
     cleanup_proc,  # noqa: F401  (F-123 再导出=runtime cleanup 别名, 调用面不变)
-    wait_server_ready,  # noqa: F401  (F-123 再导出, 调用面不变)
     load_project_config,
-    save_project_config,
     load_workspace_state,
+    resolve_openocd_params,  # noqa: F401  (F-091 再导出, 调用面不变)
     resolve_param,
-    state_lookup as build_state_lookup,   # F-156 (P2-1): 内联第四份收编
+    save_project_config,
+    start_openocd_server,  # noqa: F401  (F-091 再导出, 调用面不变)
+    wait_server_ready,  # noqa: F401  (F-123 再导出, 调用面不变)
     workspace_root,
+)
+from openocd_runtime import (
+    state_lookup as build_state_lookup,  # F-156 (P2-1): 内联第四份收编
 )
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
@@ -134,7 +136,7 @@ class TelnetConnection:
                     self._buf = b""
                     return response.strip()
                 self._buf += chunk
-            except socket.timeout:
+            except TimeoutError:
                 clean = self._strip_iac(self._buf)
                 response = clean.decode("utf-8", errors="replace")
                 self._buf = b""

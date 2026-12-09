@@ -21,6 +21,7 @@ mock (子进程内无法注入)。
 """
 
 
+import io
 import json
 import os
 import shutil
@@ -29,12 +30,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
-import io
 from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
-from io import StringIO
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
@@ -837,7 +837,7 @@ class ExtractEncodingTests(unittest.TestCase):
     def test_non_ascii_file_falls_back_to_utf8_replace(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "main.c"
-            path.write_bytes("/* USER CODE BEGIN 2 */\n中文\n/* USER CODE END 2 */\n".encode("utf-8"))
+            path.write_bytes("/* USER CODE BEGIN 2 */\n中文\n/* USER CODE END 2 */\n".encode())
             blocks = cube_usercode.extract_user_code(path)
         self.assertIn("中文", blocks["2"])
 

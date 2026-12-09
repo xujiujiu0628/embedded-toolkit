@@ -24,7 +24,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import openocd_gdb_common as gc  # noqa: E402
 
-
 # ── merged from tests/test_f237_gdb_common.py ──
 
 def _write_fake_gdb(tmpdir: str, body: list[str], returncode: int = 0) -> str:

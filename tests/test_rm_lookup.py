@@ -17,15 +17,14 @@ import io
 import json
 import os
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import rm_lookup  # noqa: E402
-
 
 # ── merged from tests/test_f239_rm_lookup.py ──
 

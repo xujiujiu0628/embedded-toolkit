@@ -16,8 +16,8 @@ peripherals.TIM12/13/14.bus=APB2 而 APB1ENR bits 6/7/8=TIM12/13/14EN。
 前两源=工厂状态文档 GAP-D-5 取证 + 样例侧 f103-tim9-14 注释）。
 """
 import json
-import re
 import os
+import re
 import sys
 import unittest
 
@@ -65,7 +65,7 @@ def derive_expected_bus(ref):
             for key in _candidate_keys(name):
                 if key not in periphs:
                     continue
-                src = "{0}[{1}]={2}".format(reg, bit, name)
+                src = f"{reg}[{bit}]={name}"
                 if key in expected and expected[key]["bus"] != bus:
                     conflicts.append(
                         "{0}: {1} vs {2} ({3})".format(
@@ -148,8 +148,7 @@ class IrqNumberUniquenessTests(unittest.TestCase):
             for periph, irq_name in entries:
                 if not _is_shared_vector_name(irq_name):
                     problems.append(
-                        "IRQ {0}: {1}({2}) 与其它条目共用中断号".format(
-                            number, periph, irq_name))
+                        f"IRQ {number}: {periph}({irq_name}) 与其它条目共用中断号")
         self.assertEqual(problems, [], "IRQ 号重复:\n" + "\n".join(problems))
 
 
@@ -265,14 +264,12 @@ class RelationshipClockCrosscheckTests(unittest.TestCase):
             clock = self.rels[periph].get("clock")
             if not isinstance(clock, dict):
                 problems.append(
-                    "{0}: 缺 clock, 但 {1}[{2}]={3} 明确是本外设使能位".format(
-                        periph, reg, bit, name))
+                    f"{periph}: 缺 clock, 但 {reg}[{bit}]={name} 明确是本外设使能位")
                 continue
             got = (clock.get("rcc_register"), clock.get("rcc_bit"))
             if got != (reg, bit):
                 problems.append(
-                    "{0}: clock=({1!r}, {2!r}) 但 {3}[{4}]={5}".format(
-                        periph, got[0], got[1], reg, bit, name))
+                    f"{periph}: clock=({got[0]!r}, {got[1]!r}) 但 {reg}[{bit}]={name}")
             if clock.get("rcc_bit_name") != name:
                 problems.append(
                     "{0}: rcc_bit_name={1!r} 与 {2}[{3}] 位名 {4!r} 不符".format(
@@ -286,16 +283,15 @@ class RelationshipClockCrosscheckTests(unittest.TestCase):
                         if v.get("clock", "MISSING") is None)
         self.assertEqual(
             set(exempt), CLOCK_EXEMPTION_SNAPSHOT,
-            "clock 显式豁免集变化（新增 clock:null 条目须过设计）: {0}".format(
-                exempt))
+            f"clock 显式豁免集变化（新增 clock:null 条目须过设计）: {exempt}")
         bad = sorted(k for k in exempt if not self.rels[k].get("clock_note"))
         self.assertEqual(
             bad, [],
-            "豁免条目须带 clock_note 说明口径（不许静默缺席）: {0}".format(bad))
+            f"豁免条目须带 clock_note 说明口径（不许静默缺席）: {bad}")
 
     def test_clock_field_never_absent(self):
         absent = sorted(k for k, v in self.rels.items() if "clock" not in v)
         self.assertEqual(
             absent, [],
             "`_relationships` 条目缺 clock 字段（第三形态: 既非合法 clock "
-            "也非显式豁免）: {0}".format(absent))
+            f"也非显式豁免）: {absent}")

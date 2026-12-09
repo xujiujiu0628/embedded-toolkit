@@ -30,7 +30,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import serial_runtime  # noqa: E402
 
-
 # ── merged from tests/test_f239_serial_runtime.py ──
 
 class _Port:

@@ -21,16 +21,16 @@ import 或函数级引用"的文件, 取代旧"行数红线"假命题 (2026-09-0
 """
 
 
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import unittest
-import io
-from contextlib import redirect_stderr, redirect_stdout
 import types
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))

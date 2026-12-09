@@ -20,7 +20,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import serial_runtime  # noqa: E402
 
-
 MUX_INFO = {"tcp_pid": 111, "pty_pid": 222, "tcp_port": 20001}
 
 

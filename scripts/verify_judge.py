@@ -6,7 +6,6 @@
 """
 import re
 
-
 # ── 证据分级 (F-128 A-1; F-146 T2 retro-fit 对齐 AEL 命名) ─────────────────
 # 借鉴 agentic-embedded-lab 的 claim + fidelity 概念: "仿真通过永不升级为
 # 硬件等价声明"。顶层 evidence 字段让消费方机检区分证据等级; 发布门禁

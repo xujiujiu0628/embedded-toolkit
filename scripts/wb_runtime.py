@@ -16,19 +16,38 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from wb_common import TOOLKIT_ROOT
-
 from runtime_common import (  # noqa: F401  (再导出: 保持 mod.X 调用面, F-029)
-    JSONCorruptError, _first_resolved, _serialize_state_value, build_artifacts,
-    compact_dict, get_state_entry, hidden_subprocess_kwargs, is_missing,
-    load_json_file, load_json_strict, load_skill_section, load_workspace_state,
-    load_workspace_state_for_update, make_result, make_timing, normalize_path,
-    now_iso, output_json, parameter_context, project_config_file,
-    save_json_file, save_skill_section, workspace_root,
+    JSONCorruptError,
+    _first_resolved,
+    _serialize_state_value,
+    build_artifacts,
+    compact_dict,
+    get_state_entry,
+    hidden_subprocess_kwargs,
+    is_missing,
+    load_json_file,
+    load_json_strict,
+    load_skill_section,
+    load_workspace_state,
+    load_workspace_state_for_update,
+    make_result,
+    make_timing,
+    normalize_path,
+    now_iso,
+    output_json,
+    parameter_context,
+    project_config_file,
+    save_json_file,
+    save_skill_section,
+    workspace_root,
 )
-from runtime_common import save_workspace_state as _common_save_workspace_state  # F-029 T4: 序列化钩子绑定
-from runtime_common import update_state_entry as _common_update_state_entry  # F-029 T4: 序列化钩子绑定
-
+from runtime_common import (
+    save_workspace_state as _common_save_workspace_state,  # F-029 T4: 序列化钩子绑定
+)
+from runtime_common import (
+    update_state_entry as _common_update_state_entry,  # F-029 T4: 序列化钩子绑定
+)
+from wb_common import TOOLKIT_ROOT
 
 # Skill name for project config
 # 2026-09-05: 改 "wb" (F-067a, 与中性化命名对齐; 旧 "keil" 为历史延续,

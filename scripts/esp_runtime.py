@@ -13,8 +13,12 @@ import re
 import subprocess
 import time
 
-from runtime_common import (load_workspace_state, resolve_openocd_target,  # noqa: E402  (F-190/H-1: last_build 经共享层持锁读改写; F-200 A2 嵌套键消费; F-235: 复位目标按 toolchain 分流)
-                            update_state_entry, workspace_root)
+from runtime_common import (  # noqa: E402  (F-190/H-1: last_build 经共享层持锁读改写; F-200 A2 嵌套键消费; F-235: 复位目标按 toolchain 分流)
+    load_workspace_state,
+    resolve_openocd_target,
+    update_state_entry,
+    workspace_root,
+)
 from serial_port import resolve_port  # noqa: E402  (F-235: 端口发现)
 from wb_common import load_machine, sha256_file_or_none
 

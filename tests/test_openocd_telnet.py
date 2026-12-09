@@ -16,21 +16,19 @@ r"""F-238: openocd_telnet 解析层与连接层补测。
 
 
 import io
+import json
 import os
 import socket
 import sys
-import unittest
-from contextlib import redirect_stdout
-import json
 import tempfile
-from contextlib import ExitStack, redirect_stderr
+import unittest
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import openocd_telnet  # noqa: E402
-
 
 # ── merged from tests/test_f238_openocd_telnet.py ──
 
@@ -57,7 +55,7 @@ class _FakeSock:
     def recv(self, _n):
         if self.chunks:
             return self.chunks.pop(0)
-        raise socket.timeout()
+        raise TimeoutError()
 
     def close(self):
         self.closed = True

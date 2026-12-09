@@ -6,6 +6,7 @@
 
 
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -13,7 +14,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import io
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -44,7 +44,7 @@ class ReleaseAuditTests(unittest.TestCase):
         with open(os.path.join(self.ws, "f.txt"), "w") as f:
             f.write("x")
         # R7 契约文件: 发布时工作树 clean → 契约内容 == git_head 处内容
-        self.exp_data = '{"expectations": [{"id": "FR-A", "desc": "boot", "texts": ["OK"]}]}'.encode()
+        self.exp_data = b'{"expectations": [{"id": "FR-A", "desc": "boot", "texts": ["OK"]}]}'
         self.cfg_data = b'{"builder": "gcc"}'
         with open(os.path.join(self.ws, ".workbench", "expectations.json"), "wb") as f:
             f.write(self.exp_data)

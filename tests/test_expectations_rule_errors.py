@@ -15,7 +15,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 import expectations  # noqa: E402
 import expectations_lint  # noqa: E402
 
-
 BAD_ITEM = {"id": "X", "desc": "d", "patterns": ["["], "record": ["a"]}
 
 
