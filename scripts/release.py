@@ -38,6 +38,7 @@ from wb_common import (  # noqa: E402
     force_utf8_streams,  # F-268: 统一 UTF-8 出口 (F-157 收编版)
     load_machine,
     release_record_lock_path,
+    run_git,
     sha256_file,
     toolkit_version,
 )
@@ -104,10 +105,9 @@ def _project_config(ws):
     return load_json_file(os.path.join(ws, ".workbench", "config.json"))
 
 
-def _git(args_, cwd):
-    r = subprocess.run(["git"] + args_, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=30, cwd=cwd)
-    return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
+# F-2xx (refactor/dedup-shared-helpers): 与 release_audit 逐字节相同的 _git
+# 收编 wb_common.run_git; 保留 `_git` 别名以维持测试 patch 点 release._git。
+_git = run_git
 
 
 def g0_checks(ws, tag):
