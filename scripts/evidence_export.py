@@ -12,7 +12,6 @@ r"""evidence export (F-151, 总工单 v2 N-4) — verify 结果/发布记录 →
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import sys
@@ -29,6 +28,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
 from wb_common import (
     TOOLKIT_ROOT,
     force_utf8_streams,  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+    load_json_object,
 )
 
 # Windows 盘符路径 / POSIX 家目录族路径 → <path>
@@ -176,17 +176,9 @@ def write_summary(md: str, out_path: str | None = None) -> dict:
     return {"ok": bool(written), "written": written, "error": "; ".join(errors)}
 
 
-def _load_json(path: str) -> dict:
-    """读 JSON; '-' = stdin。解析失败抛 ValueError (main 捕获转 exit 2)。"""
-    if path == "-":
-        text = sys.stdin.read()
-    else:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("JSON 顶层须为对象")
-    return data
+# F-2xx: 与 physical_checklist 的 _load_json 收编 wb_common.load_json_object
+# (支持 '-'=stdin, 顶层须为对象)。
+_load_json = load_json_object
 
 
 def main() -> int:
