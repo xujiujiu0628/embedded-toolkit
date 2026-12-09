@@ -5,8 +5,32 @@
 
 ## Unreleased
 
-> 口径: v0.12 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
+> 口径: v0.13 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
+
+## 0.13 — 2026-12-09（CHANGELOG 归档 · Keil 退役桥移除 · verify 五模块拆分与解耦 · ruff E/F/I/UP/B 扩展 · wb_common 原子写与共享原语收口 · 测试语义化重命名 · README 同步 · pin-mapping LQFP48 补全）
+
+> 封袋定义: 自 v0.12 标签（tag 对象 b20ee84, 2026-12-02）之后落入本账本的
+> 全部账归入 0.13——含 F-260~F-281 及本版重构/治理工作（PR #6~#16 等）。
+> 账目物理位置说明（F-092 单堆制 + 零删承诺）: F-260~F-265 由 v0.12 后新开的
+> Unreleased 段原样归入；F-266~F-281 原为 v0.12 封袋后提交，按 0.12 封袋定义
+> （仅 F-247~F-259）归位到本版，内容零删零改、仅归类。核对以 git 锚点为准、
+> 勿以本文件行位置为准。
+> 锚点口径: v0.12 tag 对象 b20ee84（封袋 commit, 2026-12-02）。
+> 证据口径: 本版为内部质量/治理批次（lint 扩展、模块拆分、原语收口、数据补全、
+> 文档与测试整理），无新增真机门禁；真机基线沿用 0.12。
+
+### 本版要点（v0.12 之后的重构与治理）
+
+- **CHANGELOG 归档（docs）**: v0.11 及更早历史流水账按版本迁入 `docs/changelog/`（v0.8-v0.11 / v0.6-v0.7 / v0.1-v0.5-legacy，append-only、字节级零删），根账本仅留 Unreleased/最新版+索引；`mcp_server` 去重复 import、路径卫生钉补通用兜底。证据 commit `e6241c9`。
+- **Keil 退役桥移除（refactor）**: 删除 `_keil_bridge_paths`/`DEFAULT_KEIL_ARCHIVE`/`KEIL_BRIDGE_DIR` 与 `step_build/step_analyze` 的 keil 分支，`builder="keil"` 改为未知后端显式报错；仅支持 `gcc|idf`。证据 commit `e377a77`。
+- **verify.py 五模块拆分（refactor）**: 按口径 A 拆为 `verify_preflight/build/backend/judge/report`，`verify.py` 1969→1388 行；CLI/退出码/结构化输出不变。证据 commit `8812334`。
+- **verify_* 反向耦合解除（refactor）**: 子模块去除 `import verify as _v`，改由 `verify.py` 显式注入原语/运行时状态；移除 `__main__→verify` 别名；收回分层临时豁免。证据 commit `318be1d`。
+- **ruff 规则扩展与存量清零（lint）**: `select` 扩展为 `E/F/I/UP/B`；安全修复 I/UP 存量、清除全部 UP030/UP031（1 处正则模板保留 `# noqa`）、清零 11 处 flake8-bugbear 命中且无新增豁免。证据 commit `ee64715` / `2134ed0` / `6e7dc61` / `ed2a08b`。
+- **wb_common 原子写与共享原语收口（fix/refactor）**: `atomic_write_json` 对 `os.replace` 瞬时 `PermissionError` 有界重试并在失败时清理 `.tmp`；新增 `run_git`/`load_json_object` 收口 release/release_audit/evidence_export/physical_checklist 重复 helper（保留 stdlib-only 与 F-029 分层边界）。证据 commit `64e585a` / `b5359f6`。
+- **tests 语义化重命名（chore）**: 11 个工单号命名测试文件改为语义化 `tests/test_<功能>.py`，用例总数 2424 不变。证据 commit `35755e9`。
+- **README 结构同步（docs）**: 脚本数 47→54、补 `verify_*` 五子模块、补 `docs/changelog/` 归档索引。证据 commit `2476cfb`。
+- **pin-mapping LQFP48 补全（feat）**: `data/pin-mapping-f103.json` 扩展 `source_types` 支持 CubeMX MCU DB 权威出处，补 USART/I2C/SPI/TIM/ADC 共 12 外设 38 行（合计 42 行），与 ref/gen-maps 38/38 交叉验证无冲突。证据 commit `81aba6b`。
 
 - **F-260 (ci, flake): `test_pump_drains_without_blocking_writer` 在 coverage-gate 抖动一次 — ready 15s 超时，rerun 通过**（本条即记账 commit）:
   **现象**: v0.12 封袋后首跑 CI run `46831084103`，coverage-gate job 单红：
@@ -106,25 +130,6 @@
   **F-260 关系（如实分层）**: 症状同形（ready 15s 超时）但**未证明**
   12-02 那次即走此路径（CI 单次、无现场）；F-260 保持观察，不据此改阈值，
   本条按独立缺陷修复。
-
-## 0.12 — 2026-12-02（物理检查清单闸 · 故障路径静态闸与故障注入模板 · hw-smoke 真机 CI 首跑全绿 · RTT 静默显式化 · Renode I2C 从机 spike · MCP SDK 版本闸）
-
-> 封袋定义: 自 v0.11 标签（commit 16e3c0b, 2026-11-02）之后落入本账本的
-> 全部账归入 0.12——F-247~F-259 共 13 笔 / 40 个 commit。账目物理位置说明
-> （F-092 单堆制 + 封袋不搬账=零删承诺）: 本节即 0.11 封袋时新开的
-> Unreleased 段原样归入，未搬位未删行。核对以 git 锚点为准、勿以本文件
-> 行位置为准（0.11/0.10/0.9 封袋注记先例同式）。
-> 锚点口径: v0.11 tag 对象 19d8bdc，peel 16e3c0b（封袋 commit, 2026-11-02）。
-> 锚值经 git rev-parse / git ls-remote 对远端亲取，不抄记忆。
-> 证据口径: 本轮**新增真机门禁**（不是纯内部质量批次）——F-250 物理清单闸
-> 首验在 mpu6050-oled：11-17 未确认被拦（564ms exit 1，构建未启动）→ 人工
-> 核对 11 条 → `--attest` → 全链 PASS；11-18 换电池后 **21/21 PASS、
-> evidence=hardware_validated**（工程仓 tag v0.11 @ `66e0034`，版本线与工具库
-> 独立；记录 `.workbench/releases/v0.11.json`）。F-249 的 FR-ALERT-01 在本地
-> （11-17）与 hw-smoke CI（run `44230680308`，11-18 exit 0）两侧真机确认。
-> 未验证（如实分层）: F-255 的两工程真机（只经 host 替身与静态闸）——F-254 已于
-> 11-18 真机 A/B 验证，见该条；
-> Renode 时钟拉伸不可测；F-253 的 RTT 环指针自动修复未做。
 
 - **F-266 (docs+test, 卫生): 已知限制状态对齐 + 路径脱敏机检加通用兜底与注入缝**（本条即记账 commit）:
   **漂移**: README「已知限制」仍挂着三条已闭合项——F-232（锁面收口）、
@@ -276,6 +281,25 @@
   F-269 归并后，新目标文件顶部模块 docstring 与首个 `# ── merged from … ──` 段内容重复。按"注释块 == 模块 docstring"判定自动清理 21 个文件里的重复块（代码零变更）。本地 ignored 产物（build/ 等）按仓库"build 产物不清理"约定保留，未动。
 - **F-281 (docs+ci, 打包): `pip install .` 定位收窄为"仅支持 `pip install -e .`"**（H-1，维护者选路线 B）:
   `pip install .` 装成独立 wheel 后 `TOOLKIT_ROOT` 指向 `site-packages/Lib`，`data/`、`machine.example.json`、入口子进程全失效（已实测 rc=1）。按路线 B：README 删掉 `pip install .` 用法并加显式说明、已知限制加一条；CI `package-smoke` 增真实命令冒烟（`etk-rm-lookup --list`、`etk-gen-periph …`）；新增 README 契约钉禁止再宣传非可编辑安装。真要支持独立安装须走路线 A（数据随包 + `python -m` 子进程，F-168 暂缓）。
+## 0.12 — 2026-12-02（物理检查清单闸 · 故障路径静态闸与故障注入模板 · hw-smoke 真机 CI 首跑全绿 · RTT 静默显式化 · Renode I2C 从机 spike · MCP SDK 版本闸）
+
+> 封袋定义: 自 v0.11 标签（commit 16e3c0b, 2026-11-02）之后落入本账本的
+> 全部账归入 0.12——F-247~F-259 共 13 笔 / 40 个 commit。账目物理位置说明
+> （F-092 单堆制 + 封袋不搬账=零删承诺）: 本节即 0.11 封袋时新开的
+> Unreleased 段原样归入，未搬位未删行。核对以 git 锚点为准、勿以本文件
+> 行位置为准（0.11/0.10/0.9 封袋注记先例同式）。
+> 锚点口径: v0.11 tag 对象 19d8bdc，peel 16e3c0b（封袋 commit, 2026-11-02）。
+> 锚值经 git rev-parse / git ls-remote 对远端亲取，不抄记忆。
+> 证据口径: 本轮**新增真机门禁**（不是纯内部质量批次）——F-250 物理清单闸
+> 首验在 mpu6050-oled：11-17 未确认被拦（564ms exit 1，构建未启动）→ 人工
+> 核对 11 条 → `--attest` → 全链 PASS；11-18 换电池后 **21/21 PASS、
+> evidence=hardware_validated**（工程仓 tag v0.11 @ `66e0034`，版本线与工具库
+> 独立；记录 `.workbench/releases/v0.11.json`）。F-249 的 FR-ALERT-01 在本地
+> （11-17）与 hw-smoke CI（run `44230680308`，11-18 exit 0）两侧真机确认。
+> 未验证（如实分层）: F-255 的两工程真机（只经 host 替身与静态闸）——F-254 已于
+> 11-18 真机 A/B 验证，见该条；
+> Renode 时钟拉伸不可测；F-253 的 RTT 环指针自动修复未做。
+
 - **F-247 (ci, 补账): hw-smoke 真机 runner 启用两笔 — machine.json 注入 + 自托管 runner 改用本机 Python**:
   **① 注入步骤**（`3371aef`）: 新增 Provision 步骤，由仓库变量
   `HW_MACHINE_JSON` 指向本机源文件复制进 `GITHUB_WORKSPACE`；未设置即
