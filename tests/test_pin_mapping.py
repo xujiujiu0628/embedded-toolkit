@@ -188,9 +188,8 @@ class PinMappingSourceDisciplineTests(_LandedMixin, unittest.TestCase):
                 m = _SOURCE_RE.fullmatch(entry.get("source") or "")
                 self.assertIsNotNone(
                     m,
-                    "{0}.{1} source 不合全形 "
-                    "web:DS<号>:§<节>:Table <表>:p<页>: {2!r}".format(
-                        periph, pin, entry.get("source")))
+                    f'{periph}.{pin} source 不合全形 '
+                    f'web:DS<号>:§<节>:Table <表>:p<页>: {entry.get("source")!r}')
                 self.assertIn(m.group(1), _ALLOWED_DS,
                               periph + "." + pin + " DS 号越出封闭集: DS"
                               + m.group(1))

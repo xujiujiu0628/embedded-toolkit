@@ -94,9 +94,7 @@ class TimBusCrosscheckTests(unittest.TestCase):
                         f"器集 {sorted(_ENR_TO_BUS)}")
                 elif reg_bus != bus:
                     problems.append(
-                        "tim_bus.{0}={1!r} 但 {2}[{3}]={4} 属 {5}".format(
-                            key, bus, reg, clock.get("rcc_bit"),
-                            clock.get("rcc_bit_name"), reg_bus))
+                        f'tim_bus.{key}={bus!r} 但 {reg}[{clock.get("rcc_bit")}]={clock.get("rcc_bit_name")} 属 {reg_bus}')
         self.assertEqual(
             problems, [],
             "tim_bus 与 ref.json 矛盾 (M-2 家族):\n" + "\n".join(problems))
