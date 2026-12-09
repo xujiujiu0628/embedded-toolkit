@@ -289,7 +289,7 @@ def _expect_matched(item, output):
         if len(nums) < min_count:
             return False, f"sequence 样本数 {len(nums)} < min_count {min_count}"
         if seq.get("strict", True):
-            for prev, cur in zip(nums, nums[1:]):
+            for prev, cur in zip(nums, nums[1:], strict=False):
                 if cur <= prev:
                     return False, f"sequence 不满足严格单调: {prev} → {cur}"
         return True, ""

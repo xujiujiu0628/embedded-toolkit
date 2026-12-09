@@ -447,7 +447,7 @@ def open_serial_port(config: dict, use_mux: bool = True):
             ser = serial.serial_for_url(url)
             ser.timeout = config.get("timeout_sec", 1.0)
             release_control_lines(ser)
-            setattr(ser, "_serial_skill_using_mux", True)
+            ser._serial_skill_using_mux = True
             return ser
 
     PARITY_MAP = {"none": "N", "even": "E", "odd": "O", "mark": "M", "space": "S"}
