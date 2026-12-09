@@ -489,7 +489,7 @@ def update_state_entry(category: str, record: dict, workspace: str | None = None
 # ── ESP 后端判据 (F-190/M-1: 三标记 OR 单一事实源) ─────────────────────
 # 原 verify.py 私有 _esp_backend_mode 上收: verify import 再导出 (F-057
 # 形态, 调用面不变), release G0.5 闸同源消费——两份 OR 逻辑副本即分层违例
-# (test_f190_release_chain.T2SingleSourceTests 钉 identity)。
+# (test_release_chain.T2SingleSourceTests 钉 identity)。
 
 def _uart_capture_is_esp(config) -> bool:
     """capture.backend=uart 是否为 ESP 标记 (F-231).

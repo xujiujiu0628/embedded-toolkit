@@ -561,7 +561,7 @@ class GenStdintSelfEmitTests(unittest.TestCase):
     def test_other_generators_byte_identical(self):
         # 反向钉 (金比对): 其它型输出与修前金夹具逐字节同 (其它型不随动)。
         # F-198 T1: adc/systick 两键随其 stdint 自足语义变更移入
-        # test_f198_family_tail 自有金钉 — 本夹具回归"其它型"纯集。
+        # test_gen_family_guards 自有金钉 — 本夹具回归"其它型"纯集。
         fixture = os.path.join(TK_ROOT, "tests", "fixtures",
                                "gen_periph_golden_f195.json")
         with open(fixture, encoding="utf-8") as f:
