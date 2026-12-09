@@ -525,7 +525,7 @@ def _prepare_context(args):
         config = load_config(WORKSPACE)
     except ConfigError as e:
         print(f"错误: 工程配置非法: {e}", file=sys.stderr)
-        raise PreflightError("preflight_failed", f"工程配置非法: {e}")
+        raise PreflightError("preflight_failed", f"工程配置非法: {e}") from e
     # GAP-F-19 (F-190/T3, 维护者裁定 fail-fast): 三标记任一在场而三键不齐/
     # 取值非法的混配工程, 在任何构建/烧录动作之前显式报错退 1——宁可停也
     # 不许拿缺省派发面 (openocd/semihosting) 去 ESP 工程上跑 (F-188"只列
@@ -726,7 +726,7 @@ def _run_pipeline(args):
         expectations = load_expectations(WORKSPACE)
     except ExpectationError as e:
         print(f"错误: 期望清单非法: {e}", file=sys.stderr)
-        raise PreflightError("preflight_failed", f"期望清单非法: {e}")
+        raise PreflightError("preflight_failed", f"期望清单非法: {e}") from e
     expect_mode = "manifest" if expectations is not None else "legacy"
     # F-104 迁移告警: manifest 存在时 legacy expect/expect_patterns 整体失效
     # 曾是静默行为——工程同时持有两套期望配置时, 编辑 config.verify.expect

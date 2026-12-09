@@ -264,9 +264,9 @@ class TmpNameProcessScopedTests(unittest.TestCase):
                 seen = {}
                 real_replace = os.replace
 
-                def fake(src, dst):
-                    seen["tmp"] = str(src)
-                    return real_replace(src, dst)
+                def fake(src, dst, _seen=seen, _real_replace=real_replace):
+                    _seen["tmp"] = str(src)
+                    return _real_replace(src, dst)
 
                 with mock.patch.object(runtime_common.os, "replace", fake):
                     mod.save_json_file(p, {"a": 1})

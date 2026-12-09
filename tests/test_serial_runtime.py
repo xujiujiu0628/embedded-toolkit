@@ -383,7 +383,7 @@ class OpenSerialPortTests(unittest.TestCase):
         finally:
             restore()
         self.assertEqual(opened["url"], "socket://127.0.0.1:20001")
-        self.assertTrue(getattr(ser, "_serial_skill_using_mux"))
+        self.assertTrue(ser._serial_skill_using_mux)
 
     def test_direct_serial_parity_mapping(self):
         captured = {}
