@@ -13,9 +13,10 @@
 固件必须在自己板子上打印出符合契约的证据，才有资格打 tag。它解决的核心问题是：
 **LLM 写固件无法自证正确**，而人眼盯串口又慢又漏。
 
-版本线 v0.2 → v0.12（0.10 及以前每个 tag 均过 G0~G3 真机门禁；0.11 为工具库
+版本线 v0.2 → v0.13（0.10 及以前每个 tag 均过 G0~G3 真机门禁；0.11 为工具库
 内部质量批次、真机基线沿用 0.10；0.12 新增物理清单闸与故障路径闸，真机首验
-21/21；所有 tag 均 CI 全绿），逐版变更见
+21/21；0.13 为内部质量/治理批次（模块拆分 / ruff / 原语收口 / 数据补全 /
+文档与测试整理），真机基线沿用 0.12；所有 tag 均 CI 全绿），逐版变更见
 [Releases](https://github.com/xujiujiu0628/embedded-toolkit/releases) 与
 [CHANGELOG](CHANGELOG.md)（历史归档见 [`docs/changelog/`](docs/changelog/)）。正文中的 `F-xxx` / `GAP-x` 为内部账编号，每条在
 CHANGELOG 有对应条目与证据 commit——**状态类事实以 CHANGELOG 为唯一权威**，
@@ -551,7 +552,7 @@ embedded-toolkit/
 ├── machine.example.json  # 本机工具链路径模板（复制为 machine.json，不入库）
 ├── machine.json        # 本机工具链路径（不入库；模板 machine.example.json）
 ├── CHANGELOG.md        # 版本账本（根仅留 Unreleased/最新版 + 归档索引；历史见 docs/changelog/；状态类事实唯一权威）
-└── VERSION             # 当前 0.12（版本唯一事实源 = VERSION 文件，经 wb_common.toolkit_version() 读取）
+└── VERSION             # 当前 0.13（版本唯一事实源 = VERSION 文件，经 wb_common.toolkit_version() 读取）
 ```
 
 ## 文档索引
