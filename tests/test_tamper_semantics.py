@@ -42,7 +42,7 @@ def _git(repo, *args, check=True, cwd=None):
                        capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=60)
     if check and r.returncode != 0:
-        raise RuntimeError("git %s failed: %s" % (args, r.stderr))
+        raise RuntimeError(f"git {args} failed: {r.stderr}")
     return r.stdout
 
 
@@ -296,8 +296,7 @@ class FixedPinsTriStateTests(unittest.TestCase):
             cwd=self.ws, env=env, capture_output=True, timeout=120)
         self.assertEqual(
             r.returncode, 1,
-            "BLOCKED 退出码须非零; stdout=%s stderr=%s"
-            % (r.stdout[-200:], r.stderr[-200:]))
+            f"BLOCKED 退出码须非零; stdout={r.stdout[-200:]} stderr={r.stderr[-200:]}")
 
 
 # ═══════════════════ T3 (L-10): handoff_guard L2 豁免锚定收窄 ═══════════════════
@@ -342,30 +341,30 @@ class L2AllowlistAnchorTests(unittest.TestCase):
         hits = [b for b in v["blocked"] if b["rule"] == "serial_open"
                 and b["file"].replace("\\", "/") == "docs/tests/probe.py"]
         self.assertTrue(
-            hits, "嵌套 tests 名目录须参与 L2 扫描 (修前被全豁免): %s" % v)
+            hits, f"嵌套 tests 名目录须参与 L2 扫描 (修前被全豁免): {v}")
 
     def test_nested_fixtures_dir_no_longer_exempt(self):
         self._commit("docs/fixtures/hw.json",
                      '{"cmd": "openocd -c \\"flash write_image erase fw.hex\\""}\n')
         v = self._guard()
         hits = [b for b in v["blocked"] if b["rule"] == "flash_cmd"]
-        self.assertTrue(hits, "嵌套 fixtures 名目录须参与 L2 扫描: %s" % v)
+        self.assertTrue(hits, f"嵌套 fixtures 名目录须参与 L2 扫描: {v}")
 
     def test_root_tests_still_exempt(self):
         self._commit("tests/test_probe.py",
                      "SNIPPET = 'serial.Serial(COM3)'\n")
         v = self._guard()
-        self.assertEqual(v["blocked"], [], "仓根 tests/ 豁免不得误伤: %s" % v)
+        self.assertEqual(v["blocked"], [], f"仓根 tests/ 豁免不得误伤: {v}")
 
     def test_root_fixtures_still_exempt(self):
         self._commit("fixtures/probe.json", '{"port": 19021}\n')
         v = self._guard()
-        self.assertEqual(v["blocked"], [], "仓根 fixtures/ 豁免不得误伤: %s" % v)
+        self.assertEqual(v["blocked"], [], f"仓根 fixtures/ 豁免不得误伤: {v}")
 
     def test_tests_under_tests_still_exempt(self):
         self._commit("tests/fixtures/x.py", "PORT = 19021\n")
         v = self._guard()
-        self.assertEqual(v["blocked"], [], "tests/fixtures 前缀豁免维持: %s" % v)
+        self.assertEqual(v["blocked"], [], f"tests/fixtures 前缀豁免维持: {v}")
 
 
 # ═══════════════════ T4 (L-7): release.py _gcc_version 跨平台 ═══════════════════
@@ -405,7 +404,7 @@ class GccVersionCrossPlatformTests(unittest.TestCase):
 
     def test_which_miss_reports_reason(self):
         def must_not_run(cmd, **kw):
-            raise AssertionError("探不到还跑 subprocess: %r" % (cmd,))
+            raise AssertionError(f"探不到还跑 subprocess: {cmd!r}")
 
         def which_fn(cmd, path=None):
             return None

@@ -173,11 +173,11 @@ class StateLockMechanismTests(unittest.TestCase):
             with open(lock, "w") as f:
                 f.write(raw)
             self.assertFalse(runtime_common._state_lock_is_stale(_Path(lock)),
-                             "pid=%s 新鲜时不得判陈旧" % raw)
+                             f"pid={raw} 新鲜时不得判陈旧")
             old = time.time() - 3600
             os.utime(lock, (old, old))
             self.assertTrue(runtime_common._state_lock_is_stale(_Path(lock)),
-                            "pid=%s 超龄后必须判陈旧" % raw)
+                            f"pid={raw} 超龄后必须判陈旧")
 
     def test_stale_reclaim_leaves_no_claim_residue(self):
         """F-213: 陈旧锁回收走 rename 原子占位, 不得留 .claim 残留。"""
@@ -191,7 +191,7 @@ class StateLockMechanismTests(unittest.TestCase):
             pass
         leftovers = [f for f in os.listdir(os.path.join(ws, ".workbench"))
                      if ".claim" in f]
-        self.assertEqual(leftovers, [], "陈旧锁回收残留 claim 文件: %s" % leftovers)
+        self.assertEqual(leftovers, [], f"陈旧锁回收残留 claim 文件: {leftovers}")
 
 
 class MuxStateMutationTests(unittest.TestCase):
@@ -321,4 +321,4 @@ class StaleReclaimIdentityTests(unittest.TestCase):
         with runtime_common.state_write_lock(ws, timeout=2):
             pass
         leftovers = [f.name for f in lock.parent.iterdir() if ".claim" in f.name]
-        self.assertEqual(leftovers, [], "残留: %s" % leftovers)
+        self.assertEqual(leftovers, [], f"残留: {leftovers}")

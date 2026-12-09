@@ -103,7 +103,7 @@ class FileLockPrimitiveTests(unittest.TestCase):
             with open(worker, "w", encoding="utf-8") as f:
                 f.write(
                     "import json, os, sys, time\n"
-                    "sys.path.insert(0, %r)\n"
+                    f'sys.path.insert(0, {os.path.join(ROOT, "scripts")!r})\n'
                     "from wb_common import atomic_write_json, file_lock\n"
                     "t, i = sys.argv[1], sys.argv[2]\n"
                     "with file_lock(t):\n"
@@ -111,8 +111,7 @@ class FileLockPrimitiveTests(unittest.TestCase):
                     "        d = json.load(f)\n"
                     "    d['k' + i] = int(i)\n"
                     "    time.sleep(0.05)\n"
-                    "    atomic_write_json(t, d)\n"
-                    % os.path.join(ROOT, "scripts"))
+                    "    atomic_write_json(t, d)\n")
             procs = [subprocess.Popen(
                 [sys.executable, worker, target, str(i)],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -260,8 +259,7 @@ class D5McpStdinIsolationTests(unittest.TestCase):
             payload = "JSONRPC-FRAME-THAT-MUST-NOT-BE-EATEN"
             proc = subprocess.run(
                 [sys.executable, "-c",
-                 "import sys,pathlib; pathlib.Path(r'%s').write_text(sys.stdin.read())"
-                 % marker],
+                 f"import sys,pathlib; pathlib.Path(r'{marker}').write_text(sys.stdin.read())"],
                 input=payload, capture_output=True, text=True, timeout=60)
             self.assertEqual(proc.returncode, 0)
             with open(marker, encoding="utf-8") as f:
@@ -275,8 +273,7 @@ class D5McpStdinIsolationTests(unittest.TestCase):
             marker = os.path.join(td, "child_saw.txt")
             proc = subprocess.run(
                 [sys.executable, "-c",
-                 "import sys,pathlib; pathlib.Path(r'%s').write_text(sys.stdin.read())"
-                 % marker],
+                 f"import sys,pathlib; pathlib.Path(r'{marker}').write_text(sys.stdin.read())"],
                 stdin=subprocess.DEVNULL, capture_output=True, text=True,
                 timeout=60)
             self.assertEqual(proc.returncode, 0)

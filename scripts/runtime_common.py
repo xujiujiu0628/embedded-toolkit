@@ -539,7 +539,7 @@ def esp_backend_config_errors(config) -> list:
     无标记 (STM32 缺省) 恒 []——缺省路径零触碰。"""
 
     def _current(value, default):
-        return repr(value) if value is not None else "缺省 %r" % default
+        return repr(value) if value is not None else f"缺省 {default!r}"
 
     cfg = config or {}
     if not esp_backend_mode(cfg):
@@ -547,16 +547,13 @@ def esp_backend_config_errors(config) -> list:
     errs = []
     builder = cfg.get("builder")
     if builder != "idf":
-        errs.append('builder: 当前 %s — 需 "builder": "idf"'
-                    % _current(builder, "gcc"))
+        errs.append(f'builder: 当前 {_current(builder, "gcc")} — 需 "builder": "idf"')
     flash_backend = (cfg.get("flash") or {}).get("backend")
     if flash_backend != "esptool":
-        errs.append('flash.backend: 当前 %s — 需 "flash": {"backend": "esptool"}'
-                    % _current(flash_backend, "openocd"))
+        errs.append(f'flash.backend: 当前 {_current(flash_backend, "openocd")} — 需 "flash": {{"backend": "esptool"}}')
     capture_backend = (cfg.get("capture") or {}).get("backend")
     if capture_backend != "uart":
-        errs.append('capture.backend: 当前 %s — 需 "capture": {"backend": "uart"}'
-                    % _current(capture_backend, "semihosting"))
+        errs.append(f'capture.backend: 当前 {_current(capture_backend, "semihosting")} — 需 "capture": {{"backend": "uart"}}')
     return errs
 
 
