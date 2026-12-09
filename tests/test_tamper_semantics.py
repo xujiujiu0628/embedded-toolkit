@@ -373,7 +373,7 @@ class L2AllowlistAnchorTests(unittest.TestCase):
 class GccVersionCrossPlatformTests(unittest.TestCase):
     """F-164 同款平台化: shutil.which 优先 (nt 试 PATHEXT, POSIX 无后缀),
     配了 gcc_path 不再硬拼 .exe; 探不到仍 unknown 但原因入输出。
-    ESP not_applicable 面 (F-190) 由 test_f190_release_chain 既有钉守护。"""
+    ESP not_applicable 面 (F-190) 由 test_release_chain 既有钉守护。"""
 
     def _patched(self, machine, which_fn, run_fn):
         stub_shutil = types.SimpleNamespace(which=which_fn)

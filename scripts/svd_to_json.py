@@ -301,7 +301,7 @@ def merge_into_ref(all_data: dict, ref_path: str) -> tuple[int, int]:
     基建, .tmp+os.replace) — dump 中途失败不再损坏 KB 主文件。旧 open('w')
     在 Windows 还附带 '\n'→CRLF 翻译, 与盘上 ref.json 的 LF 形态相悖,
     原子写强制 LF 顺路纠偏 (金口径: 新旧输出 newline 归一后逐字节同,
-    见 test_f195_robustness_misc)。_meta 缺键/非对象 → 显式 ValueError,
+    见 test_robustness_misc)。_meta 缺键/非对象 → 显式 ValueError,
     不再裸 KeyError 双下标。F-198 T2: peripherals 缺键/非对象同式收口
     (旧裸下标 :273 对缺键即裸 KeyError, 无可行动提示)。"""
     with open(ref_path, encoding='utf-8') as f:
