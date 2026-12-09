@@ -277,7 +277,7 @@ def run_gates(ws, tag, allow_xfail, timeout, openocd_exe,
         # F-235: exe + cfg 随工程 toolchain 分流 —— wch 工程用 MounRiver
         # openocd + 单文件 wch-riscv.cfg。arm 保持原命令行逐字节不变
         # (exe 由 main() 透传, cfg 仍走 swd_probe 内部默认链; 钉见
-        # test_f190_release_chain.T2G05GateTests 与 test_release)。
+        # test_release_chain.T2G05GateTests 与 test_release)。
         # wch 键缺/非法按门禁失败返回 (release 无统一信封, 不吐 traceback)。
         try:
             oc_target = resolve_openocd_target(load_machine(), workspace=ws)
