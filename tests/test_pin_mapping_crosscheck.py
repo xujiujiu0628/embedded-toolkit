@@ -92,11 +92,10 @@ class PinMappingCrosscheckTests(unittest.TestCase):
                                   f"{row['function']} 不在 ref 关系表信号集里")
                     self.assertEqual(signal_to_pin[row["function"]], pin)
                     checked += 1
-        # 当前数据面只有 CAN（无关系表），checked 恒为 0。这里钉死现状：
-        # 一旦补入带 _relationships.pins 的外设而 checked 仍是 0，说明该
-        # 外设的行没被比对（或 ref 侧关系表缺 pins），应把本断言改成实际
-        # 对数——恒真断言会让这条检查悄悄失效。
-        self.assertEqual(checked, 0)
+        # 2026-12-09 (feat/complete-f103-pin-mapping): 12 个带关系表的外设
+        # (USART1-3/I2C1-2/SPI1-2/TIM1-4/ADC1) 已入册，checked = 38 行逐脚比对。
+        self.assertEqual(checked, 38,
+                         "与 ref 关系表逐脚比对的应恰为 38 行")
 
     def test_tim_ch_pins_match_ref_relationships(self):
         rel = self.ref["_relationships"]

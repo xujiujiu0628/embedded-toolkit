@@ -141,12 +141,12 @@ class UnregisteredPins(PinsLandedMixin, unittest.TestCase):
         self.assertIn("CHANGELOG F-189/F-193", out)
 
     def test_unregistered_json_structure_dynamic_known(self):
-        r = _run_process(["--json", "--pins", "TIM2"])
+        r = _run_process(["--json", "--pins", "TIM9"])
         self.assertEqual(r.returncode, 0, r.stderr[-500:])
         result = json.loads(r.stdout)
         self.assertEqual(set(result),
                          {"query", "registered", "known"})
-        self.assertEqual(result["query"], "TIM2")
+        self.assertEqual(result["query"], "TIM9")
         self.assertIs(result["registered"], False)
         # 集来自文件而非硬编码: CAN ∈ known 且 len == 文件外设块数 (简报口径)
         self.assertIn("CAN", result["known"])

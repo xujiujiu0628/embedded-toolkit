@@ -4,11 +4,12 @@
     "chip": "STM32F103C8T6",
     "package": "LQFP48",
     "source_types": [
-      "web:DS5319:§3:Table 5:<页>"
+      "web:DS5319:§3:Table 5:<页>",
+      "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:<PinName>"
     ],
     "policy": "只收 DS5319 官方引脚表列出的脚；每行必带 source；1:N 关系不进 arch-facts（见 §3.2）",
     "applicability": "本文件为 LQFP48/xB 封装切片（DS5319 覆盖域=STM32F103x8/xB 中密度器件）；高密度外设引脚增补属另册另单——多封装维度=结构变更，WB-20260927-01 T3 已核（2026-09-26）：高密度数据手册 DS5792 无 48 脚封装，TIM5/ADC3/TIM8/TIM9/SDIO/FSMC/DMA2 查无此脚，弃登维持。",
-    "completion_gap": "F-271 (2026-12-07): 本档目前只有 CAN 四行。补 USART1-3/SPI1-2/I2C1-2/TIM1-4/ADC1-2 需要逐行 DS5319 §3 Table 5 页码引文；本机离线环境拿不到官方 PDF（st.com 对 curl 返回 567、对 WebFetch 返回 503），按\"无出处不入册\"不硬造。补数步骤：① 每行写 web:DS5319:§3:Table 5:p<页>；② 同步更新 tests/test_pin_mapping.py 的 QUOTE_LEDGER（行数+指纹）；③ 跑 tests/test_pin_mapping_crosscheck.py 与 ref.json/_relationships 对账。"
+    "completion_gap": "F-271 更新（2026-12-09, feat/complete-f103-pin-mapping）：CAN 四行保留 DS5319 页码引文；USART1-3 / I2C1-2 / SPI1-2 / TIM1-4 / ADC1 共 38 行已按 STM32CubeMX MCU 数据库 STM32F103C(8-B)Tx.xml@6.18.0-RC3 的 LQFP48 引脚表补入，source 采用 cubemx:<文件>@<版本>:<PinName>；并逐项与 stm32f103-ref.json/_relationships 及 stm32f103-gen-maps.json tim_ch_pins 交叉印证。列位归类：USART/I2C/SPI/TIM 默认引脚=alternate，ADC1 通道=additional。仅收默认（ref 对齐）引脚，重映射脚不入册（与 ref 单脚事实冲突，另单评估）。多封装 LQFP64/100/144 及非 LQFP48 引出外设仍属另单。"
   },
   "CAN": {
     "PA11": {
@@ -30,6 +31,220 @@
       "function": "CAN_TX",
       "column": "additional",
       "source": "web:DS5319:§3:Table 5:p33"
+    }
+  },
+  "USART1": {
+    "PA9": {
+      "function": "USART1_TX",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA9"
+    },
+    "PA10": {
+      "function": "USART1_RX",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA10"
+    }
+  },
+  "USART2": {
+    "PA2": {
+      "function": "USART2_TX",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA2"
+    },
+    "PA3": {
+      "function": "USART2_RX",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA3"
+    }
+  },
+  "USART3": {
+    "PB10": {
+      "function": "USART3_TX",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB10"
+    },
+    "PB11": {
+      "function": "USART3_RX",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB11"
+    }
+  },
+  "I2C1": {
+    "PB6": {
+      "function": "I2C1_SCL",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB6"
+    },
+    "PB7": {
+      "function": "I2C1_SDA",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB7"
+    }
+  },
+  "I2C2": {
+    "PB10": {
+      "function": "I2C2_SCL",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB10"
+    },
+    "PB11": {
+      "function": "I2C2_SDA",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB11"
+    }
+  },
+  "SPI1": {
+    "PA4": {
+      "function": "SPI1_NSS",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA4"
+    },
+    "PA5": {
+      "function": "SPI1_SCK",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA5"
+    },
+    "PA6": {
+      "function": "SPI1_MISO",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA6"
+    },
+    "PA7": {
+      "function": "SPI1_MOSI",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA7"
+    }
+  },
+  "SPI2": {
+    "PB12": {
+      "function": "SPI2_NSS",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB12"
+    },
+    "PB13": {
+      "function": "SPI2_SCK",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB13"
+    },
+    "PB14": {
+      "function": "SPI2_MISO",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB14"
+    },
+    "PB15": {
+      "function": "SPI2_MOSI",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB15"
+    }
+  },
+  "TIM2": {
+    "PA0": {
+      "function": "TIM2_CH1",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA0"
+    },
+    "PA1": {
+      "function": "TIM2_CH2",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA1"
+    },
+    "PA2": {
+      "function": "TIM2_CH3",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA2"
+    },
+    "PA3": {
+      "function": "TIM2_CH4",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA3"
+    }
+  },
+  "TIM3": {
+    "PA6": {
+      "function": "TIM3_CH1",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA6"
+    },
+    "PA7": {
+      "function": "TIM3_CH2",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA7"
+    },
+    "PB0": {
+      "function": "TIM3_CH3",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB0"
+    },
+    "PB1": {
+      "function": "TIM3_CH4",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB1"
+    }
+  },
+  "TIM4": {
+    "PB6": {
+      "function": "TIM4_CH1",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB6"
+    },
+    "PB7": {
+      "function": "TIM4_CH2",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB7"
+    },
+    "PB8": {
+      "function": "TIM4_CH3",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB8"
+    },
+    "PB9": {
+      "function": "TIM4_CH4",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB9"
+    }
+  },
+  "ADC1": {
+    "PA0": {
+      "function": "ADC1_CH0",
+      "column": "additional",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA0"
+    },
+    "PA1": {
+      "function": "ADC1_CH1",
+      "column": "additional",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA1"
+    },
+    "PB0": {
+      "function": "ADC1_CH8",
+      "column": "additional",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB0"
+    },
+    "PB1": {
+      "function": "ADC1_CH9",
+      "column": "additional",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PB1"
+    }
+  },
+  "TIM1": {
+    "PA8": {
+      "function": "TIM1_CH1",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA8"
+    },
+    "PA9": {
+      "function": "TIM1_CH2",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA9"
+    },
+    "PA10": {
+      "function": "TIM1_CH3",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA10"
+    },
+    "PA11": {
+      "function": "TIM1_CH4",
+      "column": "alternate",
+      "source": "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:PA11"
     }
   }
 }
