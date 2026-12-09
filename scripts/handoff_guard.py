@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 r"""handoff_guard — 外部智能体代管分支的沙盒禁线机器判据。
 
 用途：换回协议第一步。扫描 `git diff base...branch`，判定 handoff 分支是否越过

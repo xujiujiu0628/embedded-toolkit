@@ -32,9 +32,9 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
-import verify  # noqa: E402
-import hw_lease  # noqa: E402  (F-131: LEASE_FILE 重定向目标)
 import checkpoint_ledger  # noqa: E402  (F-059: 台账拆分件, _git_head patch 目标随迁)
+import hw_lease  # noqa: E402  (F-131: LEASE_FILE 重定向目标)
+import verify  # noqa: E402
 
 
 class RecordCheckpointTests(unittest.TestCase):
@@ -167,7 +167,7 @@ class MainFlowCheckpointTests(unittest.TestCase):
     def _run_main_with(self, argv_extra):
         """调 main() 一次, mock 阻断外部子工具 + git."""
         import io
-        from contextlib import redirect_stdout, redirect_stderr
+        from contextlib import redirect_stderr, redirect_stdout
         old_cwd = os.getcwd()
         os.chdir(self.ws)
         # F-129: 判定后复位是真实 openocd 子进程, 测试一律 mock 防触硬件
@@ -294,7 +294,7 @@ class EarlyExitCoverageTests(unittest.TestCase):
     def test_build_failed_records_checkpoint(self):
         """build 失败早退时, record_checkpoint 仍被调到, status=build_failed"""
         import io
-        from contextlib import redirect_stdout, redirect_stderr
+        from contextlib import redirect_stderr, redirect_stdout
         old_cwd = os.getcwd()
         os.chdir(self.ws)
         try:

@@ -216,7 +216,7 @@ def load_expectations(workspace):
     if not os.path.exists(path):
         return None
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         # JSONDecodeError 是 ValueError 但不是 ExpectationError 子类,

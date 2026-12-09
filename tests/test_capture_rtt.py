@@ -11,17 +11,17 @@ r"""capture_rtt 单元测试 (F-056) — RTT 时序的真单测（拆分前的�
 """
 
 
-import socket
 import os
 import sys
 import unittest
-from unittest import mock
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import capture_rtt  # noqa: E402
+
 
 class _FakeTelnet:
     """假 telnet 会话: 记录发送的命令, 响应可编程"""
@@ -58,7 +58,7 @@ class _FakeData:
         if not self._sent:
             self._sent = True
             return b"hello rtt\n"
-        raise socket.timeout()
+        raise TimeoutError()
 
     def settimeout(self, t):
         pass
@@ -240,7 +240,7 @@ class ReadUntilPromptTests(unittest.TestCase):
         self.assertEqual(capture_rtt._rtt_read_until_prompt(s), "partial")
 
     def test_timeout_returns_buffer(self):
-        s = self._sock([b"partial", socket.timeout()])
+        s = self._sock([b"partial", TimeoutError()])
         self.assertEqual(capture_rtt._rtt_read_until_prompt(s), "partial")
 
 

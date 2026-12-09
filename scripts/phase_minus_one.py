@@ -29,8 +29,12 @@ _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from wb_common import TOOLKIT_ROOT, find_project_root, load_ref  # F-157: load_ref 收编
-from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+from wb_common import (  # F-157: load_ref 收编
+    TOOLKIT_ROOT,
+    find_project_root,
+    force_utf8_streams,  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+    load_ref,
+)
 
 ISSUES_PATH = os.path.join(TOOLKIT_ROOT, "data", "f103_known_issues.json")
 
@@ -69,7 +73,7 @@ def load_fixed_pins(workspace):
 def load_issues():
     if not os.path.exists(ISSUES_PATH):
         return {}
-    with open(ISSUES_PATH, 'r', encoding='utf-8') as f:
+    with open(ISSUES_PATH, encoding='utf-8') as f:
         return json.load(f)
 
 

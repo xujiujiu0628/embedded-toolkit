@@ -18,10 +18,10 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
+import cube_usercode as cube_to_keil  # noqa: E402
 import serial_hex  # noqa: E402
 import serial_monitor  # noqa: E402
 import serial_scan  # noqa: E402
-import cube_usercode as cube_to_keil  # noqa: E402
 
 
 class SerialHexTests(unittest.TestCase):

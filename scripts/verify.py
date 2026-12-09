@@ -30,7 +30,6 @@ import sys
 import time
 import traceback
 
-
 WORKSPACE = None  # 工程根, main() 中 --project 或 cwd 向上发现后设置
 
 # F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
@@ -42,23 +41,50 @@ _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from wb_common import (TOOLKIT_ROOT, find_project_root, load_machine,
-                       toolkit_version, version_ok)
+from verify_backend import _finish_capture_timeout as _impl_finish_capture_timeout
+from verify_backend import step_flash as _impl_step_flash
+from verify_build import step_analyze  # noqa: E402  (纯函数, 直接再导出)
+from verify_build import step_build as _impl_step_build
+from verify_judge import (  # noqa: E402,F401
+    EVIDENCE_LEVELS,
+    EVIDENCE_REAL,
+    EVIDENCE_SIM,
+    EVIDENCE_STATIC,
+    _evidence_level,
+    _hardfault_trigger,
+    cli_expectations,
+    verify,
+)
+from verify_judge import _empty_capture_note as _impl_empty_capture_note
 
 # verify 拆分 (refactor/verify-decouple-context): 纯逻辑下沉到 5 个子模块; 子模块
 # **不反向 import verify**, 有副作用原语/运行时状态由下方**薄外壳**在调用点显式注入。
 # 外壳读本模块同名全局 (run_py / GCC_BUILD / WORKSPACE / _JUNIT_OUT ...), 因此
 # 白盒测试 mock.patch.object(verify, "<name>") 仍然生效。
-from verify_preflight import BadPatternError, ConfigError, HIL_ORIGINS, PreflightError, _CONFIG_ATTESTATION, _attach_config_attestation, _record_config_attestation, _sha256_file, enforce_hil_origin, load_config  # noqa: E402,F401
-from verify_preflight import _fail_fast_on_bad_patterns as _impl_fail_fast_on_bad_patterns
-from verify_build import step_analyze  # noqa: E402  (纯函数, 直接再导出)
-from verify_build import step_build as _impl_step_build
-from verify_backend import _finish_capture_timeout as _impl_finish_capture_timeout
-from verify_backend import step_flash as _impl_step_flash
-from verify_judge import EVIDENCE_LEVELS, EVIDENCE_REAL, EVIDENCE_SIM, EVIDENCE_STATIC, _evidence_level, _hardfault_trigger, cli_expectations, verify  # noqa: E402,F401
-from verify_judge import _empty_capture_note as _impl_empty_capture_note
+from verify_preflight import (  # noqa: E402,F401
+    _CONFIG_ATTESTATION,
+    HIL_ORIGINS,
+    BadPatternError,
+    ConfigError,
+    PreflightError,
+    _attach_config_attestation,
+    _record_config_attestation,
+    _sha256_file,
+    enforce_hil_origin,
+    load_config,
+)
+from verify_preflight import (
+    _fail_fast_on_bad_patterns as _impl_fail_fast_on_bad_patterns,
+)
 from verify_report import _build_result_str, _sanitize_text  # noqa: E402
 from verify_report import _output as _impl_output
+from wb_common import (
+    TOOLKIT_ROOT,
+    find_project_root,
+    load_machine,
+    toolkit_version,
+    version_ok,
+)
 
 
 def step_build(config, builder="gcc", rebuild=False):
@@ -129,35 +155,75 @@ def _openocd_exe() -> str:
     保留为薄包装——既有调用面与测试 patch 点 (_openocd_exe) 不消失。"""
     return _openocd_target()["exe"]
 
-from runtime_common import now_iso, output_json  # noqa: E402  (F-041: doctor --json 复用共享层; F-157: now_iso 收编)
-from runtime_common import (OpenocdCfgError,  # noqa: E402,F401  (WB-20260919-06: cfg 组装单一事实源; F-235: exe+cfg 一并由该解析器给出)
-                            resolve_openocd_target)
-from runtime_common import (esp_backend_mode as _esp_backend_mode)  # noqa: E402  (F-190/M-1: 三标记 OR 上收单一事实源, F-057 再导出形态——release G0.5 同源消费)
-from runtime_common import esp_backend_config_errors  # noqa: E402  (F-190/T3: GAP-F-19 混配 fail-fast 规则单一事实源)
-from openocd_runtime import reset_target  # noqa: E402  (F-041/F-129: 判定后复位; F-192/N-4: swd_probe 死名已删 — verify 主链零调用, G0.5 探测面归 release/doctor 直连 openocd_runtime)
-from openocd_run import ACTION_DONE_CMD, marker_present  # noqa: E402,F401  (F-163: N-3 标记共享件)
 import hw_lease  # noqa: E402  (F-145: flash+capture 段机器级设备锁)
+from openocd_run import (  # noqa: E402,F401  (F-163: N-3 标记共享件)
+    ACTION_DONE_CMD,
+    marker_present,
+)
+from openocd_runtime import (
+    reset_target,  # noqa: E402  (F-041/F-129: 判定后复位; F-192/N-4: swd_probe 死名已删 — verify 主链零调用, G0.5 探测面归 release/doctor 直连 openocd_runtime)
+)
+from runtime_common import (  # noqa: E402  (F-041: doctor --json 复用共享层; F-157: now_iso 收编)  # noqa: E402,F401  (WB-20260919-06: cfg 组装单一事实源; F-235: exe+cfg 一并由该解析器给出)
+    OpenocdCfgError,
+    esp_backend_config_errors,  # noqa: E402  (F-190/T3: GAP-F-19 混配 fail-fast 规则单一事实源)
+    now_iso,
+    output_json,
+    resolve_openocd_target,
+)
+from runtime_common import (
+    esp_backend_mode as _esp_backend_mode,  # noqa: E402  (F-190/M-1: 三标记 OR 上收单一事实源, F-057 再导出形态——release G0.5 同源消费)
+)
 
 # F-147: --junit-xml 的输出路径, main() 设置; _output 是唯一出口汇点,
 # 报告在出口统一落盘 (含 preflight 拒绝的早退运行)。
 _JUNIT_OUT: str | None = None
-from expectations import (ExpectationError, contract_hashes,  # noqa: E402,F401  (F-055: 拆分件再导出, verify.X 调用面不变)
-                          evaluate_expectations, load_expectations,
-                          _expect_matched, check_forbidden_fields, _forbidden_hit)
-from capture_rtt import step_capture_rtt as _step_capture_rtt  # noqa: E402  (F-056: 拆分件再导出, 旧私有名保持——3 处测试钉兼容)
-from physical_gate import step_physical_gate  # noqa: E402  (F-057: 拆分件再导出, 同名同签名)
-from physical_checklist import step_physical_checklist  # noqa: E402  (F-250: 物理检查清单闸, Step 0)
-from doctor import (doctor_report, fixture_health, strict_exit_code,  # noqa: E402,F401  (F-058: 拆分件再导出, 调用面不变)
-                    _print_doctor, _detect_default_branch, _fixture_main_sha)
-from checkpoint_ledger import (CHECKPOINT_STATUSES, _git_head,  # noqa: E402,F401  (F-059: 拆分件再导出, 调用面不变)
-                               record_checkpoint)
-from failure_context import (_filter_capture_lines,  # noqa: E402  (F-060: 拆分件再导出, 调用面不变)
-                              resolve_capture_timeout, _save_failure_context)
-from capture_semihosting import (run_semihosting_session,  # noqa: E402  (F-061: 拆分件再导出)
-                                 SemihostingTimeout)
-from capture_sim import (DEFAULT_MACHINE, SimTimeout,  # noqa: E402  (F-150: sim 后端)
-                         resolve_qemu, run_sim_session)
 import esp_runtime  # noqa: E402  (F-174: builder=idf / flash=esptool / capture=uart 三后端)
+from capture_rtt import (
+    step_capture_rtt as _step_capture_rtt,  # noqa: E402  (F-056: 拆分件再导出, 旧私有名保持——3 处测试钉兼容)
+)
+from capture_semihosting import (  # noqa: E402  (F-061: 拆分件再导出)
+    SemihostingTimeout,
+    run_semihosting_session,
+)
+from capture_sim import (  # noqa: E402  (F-150: sim 后端)
+    DEFAULT_MACHINE,
+    SimTimeout,
+    resolve_qemu,
+    run_sim_session,
+)
+from checkpoint_ledger import (  # noqa: E402,F401  (F-059: 拆分件再导出, 调用面不变)
+    CHECKPOINT_STATUSES,
+    _git_head,
+    record_checkpoint,
+)
+from doctor import (  # noqa: E402,F401  (F-058: 拆分件再导出, 调用面不变)
+    _detect_default_branch,
+    _fixture_main_sha,
+    _print_doctor,
+    doctor_report,
+    fixture_health,
+    strict_exit_code,
+)
+from expectations import (  # noqa: E402,F401  (F-055: 拆分件再导出, verify.X 调用面不变)
+    ExpectationError,
+    _expect_matched,
+    _forbidden_hit,
+    check_forbidden_fields,
+    contract_hashes,
+    evaluate_expectations,
+    load_expectations,
+)
+from failure_context import (  # noqa: E402  (F-060: 拆分件再导出, 调用面不变)
+    _filter_capture_lines,
+    _save_failure_context,
+    resolve_capture_timeout,
+)
+from physical_checklist import (
+    step_physical_checklist,  # noqa: E402  (F-250: 物理检查清单闸, Step 0)
+)
+from physical_gate import (
+    step_physical_gate,  # noqa: E402  (F-057: 拆分件再导出, 同名同签名)
+)
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
 GCC_BUILD = os.path.join(TOOLKIT_ROOT, "scripts", "gcc_build.py")         # 默认后端 (builder=gcc)
@@ -845,7 +911,7 @@ def _run_build_step(args, config, builder, result, max_retries, retry_delay):
         try:
             state_path = os.path.join(WORKSPACE, ".workbench", "state.json")
             if os.path.exists(state_path):
-                with open(state_path, 'r', encoding='utf-8') as f:
+                with open(state_path, encoding='utf-8') as f:
                     state = json.load(f)
                 hex_file = state.get("last_build", {}).get("hex_file", "")
                 # F-150: sim 后端的内核 = 上次构建 elf 产物

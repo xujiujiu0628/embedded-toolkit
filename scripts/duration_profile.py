@@ -28,7 +28,6 @@ if str(_SCRIPTS_DIR) not in _sys.path:
 
 from wb_common import find_project_root, force_utf8_streams
 
-
 # 已知 step 名 (与 verify.py result.steps 对应)
 STEP_KEYS = ("build", "analyze", "flash", "capture", "hardfault",
              "physical_gate")

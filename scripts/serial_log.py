@@ -5,12 +5,12 @@ import json
 import os
 import signal
 import sys
-import time
-from datetime import datetime
 
 # F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
 # 显式自引导，隔离模式下也能解析同目录兄弟模块。
 import sys as _sys
+import time
+from datetime import datetime
 from pathlib import Path as _Path
 
 _SCRIPTS_DIR = _Path(__file__).resolve().parent
@@ -18,9 +18,9 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from serial_runtime import (
-    connect_serial,          # F-156 (P2-1): 公共骨架 ②
-    output_json,             # F-156: 规范版收编 (字节不变)
-    resolve_serial_config,   # F-156 (P2-1): 公共骨架 ①
+    connect_serial,  # F-156 (P2-1): 公共骨架 ②
+    output_json,  # F-156: 规范版收编 (字节不变)
+    resolve_serial_config,  # F-156 (P2-1): 公共骨架 ①
     update_state_entry,
 )
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)

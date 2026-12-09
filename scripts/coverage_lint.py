@@ -53,7 +53,6 @@ if str(_SCRIPTS_DIR) not in _sys.path:
 
 from wb_common import force_utf8_streams  # F-157: UTF-8 咒语收编
 
-
 # 工具自检豁免: coverage_lint.py 自己的测试就是 coverage_lint_test.py
 # 豁免名单也接受 "未来要被新工具的测试覆盖" 之类, 当前只豁免自身
 SELF_EXEMPT = {"coverage_lint.py"}
@@ -195,11 +194,11 @@ def _uncovered_from_coverage_data(scripts_dir: str, data_file: str):
     try:
         from coverage import Coverage
     except ImportError as e:
-        raise EnvironmentError(
+        raise OSError(
             "--coverage-data 需要 coverage 包 (pip install coverage); "
             "或省略该参数走静态模式") from e
     if not os.path.isfile(data_file):
-        raise EnvironmentError(
+        raise OSError(
             f"coverage 数据文件不存在: {data_file} —— 先跑 "
             f"`python -m coverage run --source=scripts -m unittest discover "
             f"-s tests` 生成")
@@ -271,7 +270,7 @@ def main() -> int:
         try:
             uncovered, pct_map = _uncovered_from_coverage_data(
                 args.scripts_dir, args.coverage_data)
-        except EnvironmentError as e:
+        except OSError as e:
             print(f"coverage_lint: {e}", file=sys.stderr)
             return 2
     else:

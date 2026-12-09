@@ -26,7 +26,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import openocd_gdb  # noqa: E402
 
-
 # ── merged from tests/test_f238_openocd_gdb.py ──
 
 class _FakeProc:

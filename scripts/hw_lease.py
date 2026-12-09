@@ -30,11 +30,11 @@ import argparse
 import json
 import os
 import sys
-import time
 
 # F-236: Python 3.11+ 的 -I 隐含 -P，脚本目录不再自动进 sys.path[0]；
 # 显式自引导，隔离模式下也能解析同目录兄弟模块。
 import sys as _sys
+import time
 from pathlib import Path as _Path
 
 _SCRIPTS_DIR = _Path(__file__).resolve().parent
@@ -42,8 +42,11 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from runtime_common import now_iso, output_json
-from wb_common import TOOLKIT_ROOT, atomic_write_json  # noqa: E402  (F-219 D6: atomic_write_json = meta 旁车原子写)
-from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+from wb_common import (  # noqa: E402  (F-219 D6: atomic_write_json = meta 旁车原子写)
+    TOOLKIT_ROOT,
+    atomic_write_json,
+    force_utf8_streams,  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+)
 
 DEFAULT_DEVICE = "stlink"
 POLL_INTERVAL = 0.2   # --lease-wait 有界等待的轮询间隔 (秒)

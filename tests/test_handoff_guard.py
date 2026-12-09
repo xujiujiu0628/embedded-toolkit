@@ -5,6 +5,7 @@
 """
 
 
+import io
 import json
 import os
 import shutil
@@ -12,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import io
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 

@@ -12,6 +12,7 @@ r"""F-130 (工单二 A-3) MCP server 回归钉。
 """
 
 
+import asyncio
 import io
 import json
 import os
@@ -19,18 +20,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import unittest
-from contextlib import redirect_stdout, redirect_stderr
-from unittest import mock
-from types import SimpleNamespace
 import types
-import asyncio
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
 import hardfault  # noqa: E402
 import mcp_server  # noqa: E402
+
 
 class RegistryIntegrityTests(unittest.TestCase):
     """验收: 工具一节注册表与脚本路径的映射钉死"""

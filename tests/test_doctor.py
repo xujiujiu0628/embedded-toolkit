@@ -16,10 +16,10 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
 
-import verify  # noqa: E402  (F-054 后 import 期零 IO)
 import doctor  # noqa: E402  (F-058: doctor 家族拆分件)
 import openocd_runtime  # noqa: E402
 import release  # noqa: E402
+import verify  # noqa: E402  (F-054 后 import 期零 IO)
 from runtime_common import OpenocdCfgError  # noqa: E402
 
 SCRIPTS = os.path.dirname(os.path.abspath(verify.__file__))
