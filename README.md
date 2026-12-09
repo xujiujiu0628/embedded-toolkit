@@ -17,7 +17,7 @@
 内部质量批次、真机基线沿用 0.10；0.12 新增物理清单闸与故障路径闸，真机首验
 21/21；所有 tag 均 CI 全绿），逐版变更见
 [Releases](https://github.com/xujiujiu0628/embedded-toolkit/releases) 与
-[CHANGELOG](CHANGELOG.md)。正文中的 `F-xxx` / `GAP-x` 为内部账编号，每条在
+[CHANGELOG](CHANGELOG.md)（历史归档见 [`docs/changelog/`](docs/changelog/)）。正文中的 `F-xxx` / `GAP-x` 为内部账编号，每条在
 CHANGELOG 有对应条目与证据 commit——**状态类事实以 CHANGELOG 为唯一权威**，
 本 README 只写结构与非易失的实录，处置史不在此复制。
 
@@ -336,6 +336,8 @@ python scripts/release.py --project <工程根> --tag v1.0.0 --dry-run
 
 ## 工具速查
 
+> `verify.py` 已按职责拆为 `verify_preflight.py` / `verify_build.py` / `verify_backend.py` / `verify_judge.py` / `verify_report.py` 五个内部子模块（纯逻辑下沉；CLI、入口与结构化输出不变，清单见 `pyproject.toml` 的 `py-modules`）。
+
 ### 离线工具（无硬件即可跑）
 
 | 工具 | 一句话 | 典型命令 |
@@ -531,29 +533,31 @@ Renode 把仿真做成平级判定后端，hardci / jlink-mcp 验证了 MCP 分�
 
 ```text
 embedded-toolkit/
-├── scripts/            # 47 个 .py（入口 verify.py；共享层 wb_common + runtime_common
-│                       #   单一事实源 + wb/openocd/serial 三 runtime，F-029；
-│                       #   legacy/ 仅存说明文件，Keil 退役区已拆 archive，F-067b）
+├── scripts/            # 54 个 .py（入口 verify.py 已拆 verify_preflight/build/backend/
+│                       #   judge/report 五子模块；共享层 wb_common + runtime_common 单一
+│                       #   事实源 + wb/openocd/serial 三 runtime，F-029；legacy/ 仅存说明
+│                       #   文件，Keil 退役区已拆 archive，F-067b）
 ├── tests/              # unittest 回归套件（纯 mock，Win/Linux 全绿）
 ├── examples/           # 43 个示例工程：42 个 F103 外设样例 + sim-demo（QEMU 无板闭环）
 ├── data/               # 知识库：55 外设参考 JSON + 架构常量档（arch-facts，F-179）+ 已知限制
 ├── config/             # 串口/探针族的环境级配置
 ├── hooks/              # 固件工程侧三条 C 铁律（禁 malloc / 禁逻辑层 HAL_Delay / volatile 告警）
 ├── templates/          # FSD 需求规格书模板 + RTT 版 HardFault 现场 handler
-├── docs/               # 设计与计划档（docs/specs/）+ hooks 安装说明 + 历史重写 commit-map
+├── docs/               # 设计与计划档（docs/specs/）+ 历史版本账本归档（docs/changelog/）+ hooks 安装说明 + 历史重写 commit-map
 ├── spikes/             # 探索性验证（c1-qemu-spike，非交付面）
 ├── .github/            # CI 工作流 + CONTRIBUTING + Issue/PR 模板
 ├── pyproject.toml      # 可安装形态（F-236：pip install -e . 与 etk-* 入口；不发布 PyPI）
 ├── requirements.txt    # 串口工具族可选依赖（pyserial；核心闭环链零第三方）
 ├── machine.example.json  # 本机工具链路径模板（复制为 machine.json，不入库）
 ├── machine.json        # 本机工具链路径（不入库；模板 machine.example.json）
-├── CHANGELOG.md        # 全账本：条目可对到 commit（状态类事实唯一权威）
+├── CHANGELOG.md        # 版本账本（根仅留 Unreleased/最新版 + 归档索引；历史见 docs/changelog/；状态类事实唯一权威）
 └── VERSION             # 当前 0.12（版本唯一事实源 = VERSION 文件，经 wb_common.toolkit_version() 读取）
 ```
 
 ## 文档索引
 
-- [`CHANGELOG.md`](CHANGELOG.md) — 版本账本（每条对到证据 commit）
+- [`CHANGELOG.md`](CHANGELOG.md) — 版本账本（根仅留 Unreleased/最新版 + 归档索引；每条对到证据 commit）
+- [`docs/changelog/`](docs/changelog/) — 历史版本账本归档（v0.1–v0.11，append-only；根 CHANGELOG 的索引指向此处）
 - [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) — 环境准备 / 测试与 PR
   纪律 / 分层契约 / 禁区 / 例外条款
 - [`templates/fsd-template-stm32.md`](templates/fsd-template-stm32.md) — 需求规格书模板
