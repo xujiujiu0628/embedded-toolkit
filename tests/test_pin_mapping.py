@@ -7,8 +7,11 @@ r"""pin-mapping 载入钉 (WB-20260927-01 / F-193, F-189 报告 §3 提案落地
   1. **结构钉**    顶层块 ∈ {_meta} ∪ 外设名集 (对账常量键集);
                    每脚条目键集恰为 {function, column, source};
                    column ∈ {main, alternate, additional} 封闭集;
-  2. **source 前缀钉**  只认 web:DS5319 / web:DS5792, 全形
-                   `web:DS<号>:§<节>:Table <表>:p<页>`, 缺/歪必红
+  2. **source 前缀钉**  只认 web:DS5319 / web:DS5792 与
+                   cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3, 全形
+                   `web:DS<号>:§<节>:Table <表>:p<页>` 或
+                   `cubemx:<文件>@<版本>:<PinName>` (PinName 须==引脚键),
+                   缺/歪必红
                    (F-199 改名: DS5318 系文档号误记——F-193 T3 已证
                    高密度册实为 DS5792/stm32f103rc.pdf Rev 13; 两号
                    今日均零行入册, 纯语义更正零数据迁移, GAP-F-21①);
@@ -38,6 +41,8 @@ MAPPING_PATH = os.path.join(TOOLKIT_ROOT, "data", "pin-mapping-f103.json")
 
 _COLUMNS = ("main", "alternate", "additional")
 _SOURCE_RE = re.compile(r"web:DS(\d+):§(\d+):Table (\d+):p(\d+)")
+_CUBEMX_RE = re.compile(
+    r"cubemx:STM32F103C\(8-B\)Tx\.xml@6\.18\.0-RC3:(?P<pin>[A-Z]{1,2}\d+)")
 # F-199 (WB-20260927-07 T2, GAP-F-21① 收口): DS5318 系文档号误记
 # (F-193 T3 实证高密度册自标识 = DS5792), 改名纯语义更正零数据迁移;
 # 5318→5792 有回滚语义钉 (set 断言), 擅自回滚即红。
@@ -57,6 +62,30 @@ QUOTE_LEDGER = {
         "rows": 4,
         "fingerprint": "7cdba9304de9476b472bb9548947a6ff810e170845a54d2434bd7591ff6efbe3",
     },
+    "USART1": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 2,
+               "fingerprint": "4448e907b45b4184f6de8e4a033ada52e386fec456349805a042a1b9c104cff0"},
+    "USART2": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 2,
+               "fingerprint": "1aa87a57d8f0cae61842851c9934152f808d23b70ac536cd082c06c78a0645ec"},
+    "USART3": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 2,
+               "fingerprint": "bb789e3051d2f37aeefd85bfc712bad72e9ef0580c8778870a8f331e4af7b6ae"},
+    "I2C1": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 2,
+             "fingerprint": "5ea0087e802cbd9cdfca0d3857f7f0220182bd99e33927bce8a6f103bc9745f4"},
+    "I2C2": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 2,
+             "fingerprint": "219f4a067c53c3fc95cc3d525880a380d1d84ae9c62a1563fd7abfd0eda894fe"},
+    "SPI1": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 4,
+             "fingerprint": "42df35ebd8b852adb4f75b6d43ad5db8be225a668663ea72582621bb9cd22b57"},
+    "SPI2": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 4,
+             "fingerprint": "e42ece363ae487848b2049b026e6b07bf35eb9c81d323a90d8a57a94c7f8cf11"},
+    "TIM2": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 4,
+             "fingerprint": "5f694f48a3bfaa4ca1c587136f8e982ab886ff12317c2ac5ba63fb23165f5e01"},
+    "TIM3": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 4,
+             "fingerprint": "29b5fb06ea73ba36156c5f78c1359a819138da3f12973b68b31c668977728d03"},
+    "TIM4": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 4,
+             "fingerprint": "8bcf571ce3c2ee87b8dff4cbc6723d32f41ea34da3ac64def7d79e7568aea3a2"},
+    "ADC1": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 4,
+             "fingerprint": "7643ed99f61c5d00cd2b4baaa539a7eaa3c9e68a1dc1095e195abc0093085ed5"},
+    "TIM1": {"table": "CubeMX STM32F103C(8-B)Tx.xml@6.18.0-RC3 LQFP48", "rows": 4,
+             "fingerprint": "520c4d5f150e5a483451366077d9395208c4be6921efd6daa60d396fca638610"},
 }
 
 
@@ -130,8 +159,9 @@ class PinMappingMetaTests(_LandedMixin, unittest.TestCase):
     def test_meta_source_types_registered(self):
         self.assertEqual(
             self.doc["_meta"]["source_types"],
-            ["web:DS5319:§3:Table 5:<页>"],
-            "source_types 未按型登记 (web:DS5319:§<节>:Table <表>:<页> 族)")
+            ["web:DS5319:§3:Table 5:<页>",
+             "cubemx:STM32F103C(8-B)Tx.xml@6.18.0-RC3:<PinName>"],
+            "source_types 未按型登记 (web:DS5319 族 + cubemx MCU DB 族)")
 
     def test_meta_applicability_locks_lqfp48_slice(self):
         note = self.doc["_meta"]["applicability"]
@@ -180,19 +210,30 @@ class PinMappingSourceDisciplineTests(_LandedMixin, unittest.TestCase):
         未来真实扩集 = 钉面变更另单。"""
         self.assertEqual(set(_ALLOWED_DS), {"5319", "5792"})
 
-    def test_every_pin_source_matches_ds_form(self):
+    def test_every_pin_source_matches_authoritative_form(self):
         for periph, block in self.doc.items():
             if periph == "_meta":
                 continue
             for pin, entry in block.items():
-                m = _SOURCE_RE.fullmatch(entry.get("source") or "")
-                self.assertIsNotNone(
-                    m,
-                    f'{periph}.{pin} source 不合全形 '
-                    f'web:DS<号>:§<节>:Table <表>:p<页>: {entry.get("source")!r}')
-                self.assertIn(m.group(1), _ALLOWED_DS,
-                              periph + "." + pin + " DS 号越出封闭集: DS"
-                              + m.group(1))
+                src = entry.get("source") or ""
+                if src.startswith("web:"):
+                    m = _SOURCE_RE.fullmatch(src)
+                    self.assertIsNotNone(
+                        m, f"{periph}.{pin} source 不合 web 全形: {src!r}")
+                    self.assertIn(m.group(1), _ALLOWED_DS,
+                                  periph + "." + pin + " DS 号越出封闭集: DS"
+                                  + m.group(1))
+                elif src.startswith("cubemx:"):
+                    m = _CUBEMX_RE.fullmatch(src)
+                    self.assertIsNotNone(
+                        m, f"{periph}.{pin} source 不合 cubemx 全形: {src!r}")
+                    self.assertEqual(
+                        m.group("pin"), pin,
+                        periph + "." + pin + " cubemx <PinName> 与引脚键不一致")
+                else:
+                    self.fail(
+                        f"{periph}.{pin} source 非权威格式 (web:DS…/cubemx:…): "
+                        + repr(src))
 
 
 class PinMappingQuoteLedgerTests(_LandedMixin, unittest.TestCase):
@@ -213,14 +254,10 @@ class PinMappingQuoteLedgerTests(_LandedMixin, unittest.TestCase):
 class PinMappingRelCrossCheckTests(_LandedMixin, unittest.TestCase):
     """两档互证钉 (F-199 T3): pin-mapping 脚集 vs ref.json rel.pins。
 
-    **诚实披露**: 今日交集 = ∅——pin-mapping 仅 CAN, 而 CAN 在
-    _relationships 无键 (更无 pins 边); rel.pins 的 12 外设
-    (ADC1/I2C1/I2C2/SPI1/SPI2/TIM1-4/USART1-3) 无一入册
-    pin-mapping → 本钉今日恒真绿, 禁以空集为由 skip。它的价值在
-    未来: 任何人给 CAN 补 rel.pins 边、或给既有 rel 外设 (如
-    USART1) 入册引脚行时, 两档劈叉必红。有效性由双态自证替代红态
-    (简报②): 一致/劈叉两组自建样本喂同一比对环, 验绿/红两态
-    (不动真档)。
+    2026-12-09 (feat/complete-f103-pin-mapping): ref.pins 的 12 外设
+    (USART1-3/I2C1-2/SPI1-2/TIM1-4/ADC1) 均已入册 pin-mapping, 两档真实
+    咬合 (CAN 在 rel 无 pins 边, 不参与互证)。劈叉必红; 一致性另由双态自证
+    (一致/劈叉两组自建样本喂同一比对环) 验绿/红两态 (不动真档)。
     """
 
     REF_PATH = os.path.join(TOOLKIT_ROOT, "data", "stm32f103-ref.json")
@@ -234,9 +271,8 @@ class PinMappingRelCrossCheckTests(_LandedMixin, unittest.TestCase):
             "pin-mapping 与 ref.json rel.pins 劈叉 (外设, mapping 独有, "
             "rel 独有): " + str(conflicts))
 
-    def test_selfproof_intersect_is_empty_today(self):
-        """恒真绿前提的显式披露: 今日真档交集确为空 (钉在位但无咬合
-        对象); 若未来交集非空, 本断言提示重审互证语义。"""
+    def test_landed_aligns_with_ref_pinned_peripherals(self):
+        """已入册块必须与 ref 带 pins 关系外设对齐 (缺一即数据面不完整)。"""
         with open(self.REF_PATH, encoding="utf-8") as f:
             rel = json.load(f).get("_relationships", {})
         landed = {k for k in self.doc if k != "_meta"}
@@ -244,9 +280,9 @@ class PinMappingRelCrossCheckTests(_LandedMixin, unittest.TestCase):
                      if isinstance(v, dict) and isinstance(v.get("pins"),
                                                            dict)
                      and v["pins"]}
-        self.assertEqual(landed & with_pins, set(),
-                         "两档交集已非空 — 互证钉今日起真实咬合, "
-                         "恒真绿披露语句需随数据面更新")
+        self.assertEqual(
+            landed & with_pins, with_pins,
+            "已入册块须与 ref 带 pins 关系外设对齐 (缺一即数据面不完整)")
 
     def test_selfproof_consistent_sample_green(self):
         mapping = {"CAN": {
