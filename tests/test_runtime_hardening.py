@@ -337,7 +337,7 @@ class D1D2DispositionTests(unittest.TestCase):
         取值, pass/fail 落不进计数器; 落库文件未被跟踪且零条 pass。
       · D2「退出语义不一致」是有意设计—— `release_audit.py:32` 已明文
         声明三档退出码, 缺的只是机检。
-    详见 CHANGELOG F-221 与 `tests/test_d1_d2_contracts_f220.py`。
+    详见 CHANGELOG F-221 与 `tests/test_outcome_exit_contracts.py`。
 
     本组**不钉缺陷本身**(缺陷已不成立), 只钉"当前形态仍是 F-221 评估时的
     形态"——若上游改了 `valid_outcomes` 或退出码契约, 本组提醒同步复核
