@@ -1034,8 +1034,8 @@ def _run_capture_step(args, config, result, lease, sim_mode, cap_backend,
     capture_started = time.time()
     capture_timeout = resolve_capture_timeout(args.timeout, config.get("capture", {}))
     # F-016: 预告窗口 (stderr, 不污染 --json 的 stdout); 人工输入期望需知何时按键
-    print("[capture] 采集窗 %ds 自烧录/复位起开启 — 含人工输入期望请全程按键"
-          % capture_timeout, file=sys.stderr)
+    print(f"[capture] 采集窗 {capture_timeout}s 自烧录/复位起开启 — 含人工输入期望请全程按键",
+          file=sys.stderr)
     captured_lines = []
     captured_text = ""
 
@@ -1142,8 +1142,8 @@ def _run_capture_step(args, config, result, lease, sim_mode, cap_backend,
             if sym.get("available"):
                 print(esp_runtime.format_symbol_box(sym))
             else:
-                print("[capture] ESP panic 符号化不可用 (%s) — 原文 "
-                      "backtrace 已随捕获文本入账" % sym.get("reason", "?"),
+                print(f'[capture] ESP panic 符号化不可用 ({sym.get("reason", "?")}) — 原文 '
+                      f'backtrace 已随捕获文本入账',
                       file=sys.stderr)
         append_audit_entry(WORKSPACE, args.task_origin, "capture", "ok",
                            " ".join(sys.argv))

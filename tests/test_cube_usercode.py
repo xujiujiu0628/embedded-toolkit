@@ -308,7 +308,7 @@ class LoopCodeBraceTests(unittest.TestCase):
     def _body(self, loop_lines):
         content = ("int main(void)\n{\n"
                    "    while (1) {\n"
-                   + "".join("        %s\n" % ln for ln in loop_lines)
+                   + "".join(f"        {ln}\n" for ln in loop_lines)
                    + "    }\n"
                      "    return 0;\n"
                      "}\n")

@@ -301,17 +301,17 @@ class PinsRefDecoupleTests(PinsLandedMixin, unittest.TestCase):
         shadow = tmp.name
         with open(os.path.join(shadow, "wb_common.py"), "w",
                   encoding="utf-8") as f:
-            f.write("TOOLKIT_ROOT = %r\n"
+            f.write(f"TOOLKIT_ROOT = {TOOLKIT_ROOT!r}\n"
                     "def load_ref():\n"
                     "    raise RuntimeError('ref broken (F-206 inject)')\n"
                     "def force_utf8_streams():\n"
-                    "    pass\n" % TOOLKIT_ROOT)
+                    "    pass\n")
         code = ("import sys\n"
-                "sys.path.insert(0, %r)\n"    # scripts 目录
-                "sys.path.insert(0, %r)\n"    # 影子目录最先 — wb_common 被顶替
+                f"sys.path.insert(0, {os.path.dirname(SCRIPT)!r})\n"    # scripts 目录
+                f"sys.path.insert(0, {shadow!r})\n"    # 影子目录最先 — wb_common 被顶替
                 "import rm_lookup\n"
                 "sys.argv = ['rm_lookup.py', '--pins', 'CAN', '--json']\n"
-                "rm_lookup.main()\n") % (os.path.dirname(SCRIPT), shadow)
+                "rm_lookup.main()\n")
         r = subprocess.run([sys.executable, "-c", code], cwd=shadow,
                            capture_output=True, timeout=60,
                            encoding="utf-8", errors="replace")

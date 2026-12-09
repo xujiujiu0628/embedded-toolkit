@@ -271,7 +271,7 @@ class TmpNameProcessScopedTests(unittest.TestCase):
                 with mock.patch.object(runtime_common.os, "replace", fake):
                     mod.save_json_file(p, {"a": 1})
                 self.assertTrue(
-                    seen["tmp"].endswith(".%d.tmp" % os.getpid()),
+                    seen["tmp"].endswith(f".{os.getpid()}.tmp"),
                     "tmp 名必须是 <file>.<pid>.tmp, 实得: " + seen["tmp"])
                 self.assertFalse(os.path.exists(p + ".tmp"))
                 with open(p, encoding="utf-8") as f:

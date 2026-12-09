@@ -125,12 +125,11 @@ def _mk_fake_addr2line(td, script_body=_FAKE_SCRIPT):
     if os.name == "nt":
         exe = os.path.join(td, "xtensa-esp-elf-addr2line.bat")
         with open(exe, "w", encoding="utf-8", newline="\r\n") as f:
-            f.write('@echo off\n"%s" "%s" %%*\n' % (sys.executable, script))
+            f.write(f'@echo off\n"{sys.executable}" "{script}" %*\n')
     else:
         exe = os.path.join(td, "xtensa-esp-elf-addr2line")
         with open(exe, "w", encoding="utf-8", newline="\n") as f:
-            f.write('#!/bin/sh\nexec "%s" "%s" "$@"\n'
-                    % (sys.executable, script))
+            f.write(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
         os.chmod(exe, 0o755)
     return exe
 
@@ -413,9 +412,9 @@ class SymbolizeFramesTests(SymbolizeLandedMixin, unittest.TestCase):
         self.assertTrue(picks)
         addr, name = sorted(picks)[len(picks) // 2]
         frames, why = esp_runtime.symbolize_frames(
-            ["0x%08x" % addr, "0x50000000"], rom, exe)
+            [f"0x{addr:08x}", "0x50000000"], rom, exe)
         self.assertIsNone(why)
-        self.assertEqual(frames[0]["pc"], "0x%08x" % addr)
+        self.assertEqual(frames[0]["pc"], f"0x{addr:08x}")
         self.assertEqual(frames[0]["function"], name)   # 符号表在, DWARF 无
         self.assertIsNone(frames[0]["file"])
         self.assertIsNone(frames[0]["line"])
@@ -446,8 +445,7 @@ class SymbolizeEspPanicTests(SymbolizeLandedMixin, unittest.TestCase):
         self.assertTrue(os.path.isabs(sym["elf_path"]))
         self.assertTrue(_same_path(sym["elf_path"],
                                    os.path.join(ws, "build", "app.elf")),
-                        "%r != %r" % (sym["elf_path"],
-                                      os.path.join(ws, "build", "app.elf")))
+                        f'{sym["elf_path"]!r} != {os.path.join(ws, "build", "app.elf")!r}')
         self.assertEqual(sym["frames"], [
             {"pc": "0x403765d3", "function": "panic_abort",
              "file": "panic.c", "line": 118},
@@ -583,8 +581,8 @@ class SymbolizeEspPanicTests(SymbolizeLandedMixin, unittest.TestCase):
 
     def test_no_frames_keeps_captured_elf_sha(self):
         """abort 无 backtrace 但新 IDF 仍打 SHA 行 — 提取面独立于帧。"""
-        text = ("abort() was called at PC 0x403765d3 on core 0\n"
-                "ELF file SHA256: %s\n" % SHA_S3)
+        text = (f"abort() was called at PC 0x403765d3 on core 0\n"
+                f"ELF file SHA256: {SHA_S3}\n")
         sym = esp_runtime.symbolize_esp_panic(
             text, r"Z:\no\state\here", addr2line_exe=self.bat)
         self.assertEqual(sym["available"], False)
@@ -610,8 +608,7 @@ class SymbolizeEspPanicTests(SymbolizeLandedMixin, unittest.TestCase):
         self.assertEqual(sym["tool"], os.path.basename(bat))
         self.assertTrue(_same_path(sym["elf_path"],
                                    os.path.join(ws, "build", "app.elf")),
-                        "%r != %r" % (sym["elf_path"],
-                                      os.path.join(ws, "build", "app.elf")))
+                        f'{sym["elf_path"]!r} != {os.path.join(ws, "build", "app.elf")!r}')
 
     def test_production_tools_dir_consumes_machine_json(self):
         """生产路径 (verify 零注入调用面): machine.json esp_tools_dir 消费

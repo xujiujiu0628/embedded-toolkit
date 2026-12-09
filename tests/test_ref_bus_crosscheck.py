@@ -164,7 +164,7 @@ class CoreBlockPeripheralsTests(unittest.TestCase):
         ref = _load_ref()
         bad = {k: v.get("bus") for k, v in ref["peripherals"].items()
                if v.get("bus") not in ("APB1", "APB2", "AHB", "core")}
-        self.assertEqual(bad, {}, "存在 bus 取值越界的外设 (F-103 口径禁止敷衍值): %r" % bad)
+        self.assertEqual(bad, {}, f"存在 bus 取值越界的外设 (F-103 口径禁止敷衍值): {bad!r}")
 
     def test_core_block_peripherals_declare_core_bus(self):
         ref = _load_ref()

@@ -104,7 +104,7 @@ class TimBusCrosscheckTests(unittest.TestCase):
         self.assertEqual(
             missing, [],
             "_relationships TIM 外设缺 tim_bus 键 (M-2 缺键家族 — "
-            "gen_periph 将按 APB1 缺省生成错码): %r" % (missing,))
+            f"gen_periph 将按 APB1 缺省生成错码): {missing!r}")
 
 
 class TimIrqCrosscheckTests(unittest.TestCase):
@@ -145,7 +145,7 @@ class TimIrqCrosscheckTests(unittest.TestCase):
         self.assertEqual(
             missing, [],
             "_relationships TIM 外设缺 tim_irq 键 (M-2 缺键家族 — "
-            "gen_periph 将按 28 (TIM2) 缺省生成错码): %r" % (missing,))
+            f"gen_periph 将按 28 (TIM2) 缺省生成错码): {missing!r}")
 
 
 class TimClockBitCrosscheckTests(unittest.TestCase):
@@ -254,7 +254,7 @@ class TimIrqNameCrosscheckTests(unittest.TestCase):
         self.assertEqual(
             missing, [],
             "_relationships TIM 外设缺 tim_irq_name 键 (缺键即回退 naive 名 "
-            "→ 样例工厂孤儿符号): %r" % (missing,))
+            f"→ 样例工厂孤儿符号): {missing!r}")
 
 
 if __name__ == "__main__":

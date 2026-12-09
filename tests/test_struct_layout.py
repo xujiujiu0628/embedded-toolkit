@@ -285,8 +285,8 @@ def _static_assert_probe(pairs, tmpdir):
     即断言不成立, 由编译器把错值与期望值一并报出。
     """
     lines = [
-        '_Static_assert(offsetof(%s, %s) == 0x%X, '
-        '"%s.%s 应为 0x%X");' % (struct, mem, expect, struct, mem, expect)
+        f'_Static_assert(offsetof({struct}, {mem}) == 0x{expect:X}, '
+        f'"{struct}.{mem} 应为 0x{expect:X}");'
         for struct, mem, expect in pairs]
     return _compile_asserts(lines, tmpdir)
 
@@ -299,8 +299,7 @@ def _size_assert_probe(pairs, tmpdir):
     DR_HI[31] 这类错误, 起始偏移照样对得上, 两道钉全绿。长度必须单列。
     """
     lines = [
-        '_Static_assert(%s == %s, "%s 应为 %s");'
-        % (expr, expect, label, expect)
+        f'_Static_assert({expr} == {expect}, "{label} 应为 {expect}");'
         for label, expr, expect in pairs]
     return _compile_asserts(lines, tmpdir)
 
@@ -350,7 +349,7 @@ class StructLayoutOffsetTests(unittest.TestCase):
         if not gcc:
             self.skipTest("未找到 host gcc, 结构体偏移钉无法执行")
         exprs = "".join(
-            '    printf("%s=%%zu\\n", offsetof(%s, %s));\n' % (mem, struct, mem)
+            f'    printf("{mem}=%zu\\n", offsetof({struct}, {mem}));\n'
             for mem in member_names)
         src = (
             "#include <stdio.h>\n#include <stddef.h>\n"
