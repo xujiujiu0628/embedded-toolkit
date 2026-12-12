@@ -80,3 +80,9 @@
 > 仓库已 Public 且 force-push 完成；受跟踪文件增至 118（`git ls-files | wc -l`）；
 > 版本推进至 0.5 待发布材料（VERSION=0.5）；测试基线 502（见 CHANGELOG）。
 > 权威账目一律以 [`CHANGELOG.md`](CHANGELOG.md) 为准。
+
+> **2026-12-12 复查（开源历史清洗 v2）**：经 `git filter-repo --invert-paths` 二次全史
+> 重写，已从全部历史提交与工作树中移除 `SENSITIVE_FINDINGS.md` 与
+> `docs/history-rewrite-20260928-commit-map.txt`（第一、二节仍按 2026-09-01 快照原貌
+> 保留其记载）。重写后 `master` 与远端图形不共祖，须 `push --force`（master + 全部
+> tag），标签亦随之重建。权威账目仍以 [`CHANGELOG.md`](CHANGELOG.md) 为准。
