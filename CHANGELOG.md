@@ -8,6 +8,35 @@
 > 口径: v0.13 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
 
+- **F-282 (feat, serial): Windows 原生 TCP serial_mux、写仲裁与断线只读锁定**（证据 commit `0703eb3`）:
+  **背景**: F-032 的 socat 硬依赖使 mux 在 Windows 整体不可用; verify 的 UART
+  采集与 serial_monitor 会抢同一物理 COM 口。
+  **改动**:
+  ① `serial_mux.start_mux` 不再因缺 socat 早退——Windows / 无 socat 环境走
+     原生 TCP 模式 (`mode:"tcp"`, 只起 serve 进程), 有 socat 的 POSIX 保持
+     `mode:"pty"` 双开口; state.json 增 `mode` / `state` / `closed_at`。
+  ② 客户端角色: 缺省 `observer` (纯字节流兼容), `\x00LYNX1 {"role":"controller"}`
+     握手申请独占写锁; 同一时刻仅一个 controller, 非持锁写入回
+     `write_rejected` 控制帧 (不静默丢弃); `serial_send` 经 `claim_controller`
+     自动申请。
+  ③ 读循环死亡 → 会话不可逆 `read_only`: 向所有客户端广播 `session_closed`
+     边界事件 (ISO8601 `at`), append 到
+     `.workbench/logs/serial/mux_events.jsonl`, state 标 closed, 关串口句柄后
+     按既有 F-097 路径非零退出; 重连数据不混入旧会话。
+  ④ `esp_runtime.step_capture_uart` 检测到匹配的活跃 mux 时改经 `socket://`
+     订阅 (结果带 `mux:true` / `reset:"skipped_mux"`), 不与 serial_monitor
+     抢物理口; 无活跃 mux 时直连路径逐字节不变。
+  ⑤ `failure_context` 的 missing 提示按 `capture.method` 生成
+     (uart / rtt / semihosting / sim), 不再对 UART 后端谎称 "Semihosting OK"。
+  **验证口径（诚实登记）**: Windows 原生 TCP serial_mux、写仲裁与断线只读
+  锁定**已由纯 mock 套件实证**——`python -m unittest discover -s tests` 2440
+  例 OK (skipped=4)、`ruff check scripts tests` 全绿；**本分支未推送，CI 未
+  触发**；**真机 COM 口尚待实测**（收/发、断线重连、写锁竞争均未上板）。
+  真机复测命令: `python scripts/serial_mux.py start --port COMx --baudrate
+  115200` + 另开 `python scripts/serial_monitor.py`。
+  **边界**: PTY 模式行为未改（仅 mock 覆盖）；裸 TCP 写入者现在必须先握手
+  申请 controller，否则被显式拒绝（有意行为变更）。
+
 ## 0.13 — 2026-12-09（CHANGELOG 归档 · Keil 退役桥移除 · verify 五模块拆分与解耦 · ruff E/F/I/UP/B 扩展 · wb_common 原子写与共享原语收口 · 测试语义化重命名 · README 同步 · pin-mapping LQFP48 补全）
 
 > 封袋定义: 自 v0.12 标签（tag 对象 b20ee84, 2026-12-02）之后落入本账本的
