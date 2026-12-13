@@ -173,8 +173,13 @@ def _save_failure_context(result: dict, max_retries: int, capture_text: str = ""
                 )
             else:
                 missing = steps.get("verify", {}).get("missing", [])
+                method = str((steps.get("capture") or {}).get("method")
+                             or "semihosting").strip().lower()
+                backend = {"uart": "UART", "rtt": "RTT",
+                           "semihosting": "Semihosting",
+                           "sim": "Simulation"}.get(method, method.upper())
                 ctx["agent_hint"] = (
-                    f"Semihosting OK but expected patterns missing: {missing}. "
+                    f"{backend} capture OK but expected patterns missing: {missing}. "
                     "Check registry registration order and printf format in "
                     "modules/*/registry entries."
                 )

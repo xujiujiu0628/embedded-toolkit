@@ -20,6 +20,7 @@ from runtime_common import (  # noqa: E402  (F-190/H-1: last_build 经共享层�
     workspace_root,
 )
 from serial_port import resolve_port  # noqa: E402  (F-235: 端口发现)
+from serial_runtime import get_matching_mux_info  # noqa: E402  (Phase 1: 复用活跃 mux)
 from wb_common import load_machine, sha256_file_or_none
 
 _PANIC_MARKERS = ("Guru Meditation", "Backtrace:", "abort() was called",
@@ -247,6 +248,9 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
     复位早于开口 ⇒ banner 必丢 (CH32 试点 Critical 1+2 原症状)。缺省 false
     = 存量时序零变化。
     panic 不拦截: 只打 esp_panic 文本标记, 定性交 AI judge (spec §4.3)。
+    Phase 1: 若已有匹配的活跃 mux, 改经 `socket://127.0.0.1:<port>` 订阅其广播
+    (observer), 跳过复位 (`reset="skipped_mux"`) 以免与 serial_monitor 抢物理
+    串口; 无活跃 mux 时直连路径逐字节不变。
     正文经私有键 "_text" 带回, 契约与 step_capture_rtt 一致。
     """
     run_idf_ = _run_idf or run_idf
@@ -281,6 +285,20 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
         return {"status": "error", "method": "uart",
                 "error": f"capture.chip 不在白名单: {chip!r} "
                          f"(支持: {', '.join(sorted(_ESP_CHIPS))})"}
+    # Phase 1: 若已有匹配的活跃 mux, 采集改为订阅其 TCP 广播 —— 避免与正在
+    # 运行的 serial_monitor 抢物理 COM 口。复位交给已在持有串口的一方;
+    # 此处跳过复位 (esptool 复位会独占物理口, 必然与 mux 冲突)。
+    mux_info = None
+    try:
+        mux_info = get_matching_mux_info({
+            "port": port,
+            "baudrate": int(cap_cfg.get("baudrate", 115200)),
+            "bytesize": 8,
+            "parity": "none",
+            "stopbits": 1,
+        }, workspace=ws)
+    except Exception:
+        mux_info = None
     try:
         import serial
     except ImportError:
@@ -382,6 +400,36 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
             "esp_panic": detect_esp_panic(text),
             "error": f"串口 {port} 采集失败 (已收 {n_kept} 行一并入账): {e}",
             "partial_output": text[:2000],
+        }
+
+    if mux_info:
+        # Phase 1: 受控采集客户端接入 mux 广播 (只读 observer), 不碰物理口。
+        url = f"socket://127.0.0.1:{mux_info['tcp_port']}"
+        t0 = time.time()
+        try:
+            ser = serial.serial_for_url(url)
+            ser.timeout = 0.5
+            _release_lines(ser)
+            try:
+                _read(ser, t0)
+            finally:
+                try:
+                    ser.close()
+                except Exception:
+                    pass
+        except serial.SerialException as e:
+            return _partial_error(e)
+        text = "\n".join(lines)
+        return {
+            "status": "ok", "method": "uart", "port": port,
+            "timeout_sec": timeout_s,
+            "lines": len([ln for ln in lines if ln.strip()]),
+            "esp_panic": detect_esp_panic(text),
+            "duration_sec": round(time.time() - t0, 1),
+            "_text": text,
+            "mux": True,
+            "mux_tcp_port": mux_info["tcp_port"],
+            "reset": "skipped_mux",
         }
 
     if open_first:

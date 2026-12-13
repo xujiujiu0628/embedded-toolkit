@@ -375,6 +375,9 @@ class ServerMethodTests(unittest.TestCase):
         server = serial_mux.SerialMuxServer(_cfg(), 20001)
         server.serial_port = _FakeSerial()
         client = _FakeClient([b"abc", b""])
+        # Phase 1: 写入需持 controller 写锁 (缺省 observer 会被显式拒绝)。
+        server.roles[client] = serial_mux.ROLE_CONTROLLER
+        server.controller = client
         server._client_read_loop(client)
         self.assertEqual(server.serial_port.written, [b"abc"])
         self.assertEqual(server.serial_port.flushed, 1)
@@ -519,8 +522,9 @@ def _cfg__f242_serial_mux_start():
             "parity": "none", "stopbits": 1, "encoding": "utf-8"}
 
 
-def _start(*, socat=True, existing=None, alive=True, cfg=None, cfg_none=False,
-           tcp_ready=True, p2_poll=None, vserial_exists=True, popen_exc=None):
+def _start(*, socat=True, pty=False, existing=None, alive=True, cfg=None,
+           cfg_none=False, tcp_ready=True, p2_poll=None, vserial_exists=True,
+           popen_exc=None):
     records = {"state": [], "config": [], "procs": []}
 
     def _popen(cmd, **_kw):
@@ -542,6 +546,7 @@ def _start(*, socat=True, existing=None, alive=True, cfg=None, cfg_none=False,
     try:
         with mock.patch.object(serial_mux, "load_workspace_state_for_update",
                                return_value=({serial_mux.STATE_KEY: existing} if existing else {})), \
+                mock.patch.object(serial_mux, "_pty_available", return_value=pty), \
                 mock.patch.object(serial_mux, "is_mux_alive", return_value=alive), \
                 mock.patch.object(serial_mux, "_mutate_mux_state",
                                   side_effect=lambda ws, mutate: records["state"].append(mutate)), \
@@ -559,10 +564,13 @@ def _start(*, socat=True, existing=None, alive=True, cfg=None, cfg_none=False,
 
 
 class StartMuxTests(unittest.TestCase):
-    def test_socat_missing(self):
-        result, _ = _start(socat=False)
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["error"]["code"], "socat_missing")
+    def test_no_socat_uses_native_tcp_mode(self):
+        # Phase 1 (F-032): 无 socat 不再早退, 改走原生 TCP 模式。
+        result, records = _start(socat=False)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["details"]["mode"], "tcp")
+        self.assertIsNone(result["details"]["vserial"])
+        self.assertEqual(len(records["procs"]), 1)
 
     def test_already_running(self):
         result, _ = _start(existing={"tcp_port": 1, "vserial": "v"}, alive=True)
@@ -585,18 +593,18 @@ class StartMuxTests(unittest.TestCase):
         self.assertTrue(records["procs"][0].terminated)
 
     def test_pty_process_exits_early(self):
-        result, records = _start(p2_poll=1)
+        result, records = _start(pty=True, p2_poll=1)
         self.assertEqual(result["error"]["code"], "pty_failed")
         self.assertTrue(records["procs"][0].terminated)
 
     def test_pty_link_missing(self):
-        result, records = _start(vserial_exists=False)
+        result, records = _start(pty=True, vserial_exists=False)
         self.assertEqual(result["error"]["code"], "pty_not_created")
         self.assertTrue(records["procs"][0].terminated)
         self.assertTrue(records["procs"][1].terminated)
 
     def test_success_persists_state_and_config(self):
-        result, records = _start()
+        result, records = _start(pty=True)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["details"]["tcp_port"], 20001)
         self.assertEqual(result["details"]["real_port"], "COM3")
@@ -886,7 +894,8 @@ class ServeCommandTests(unittest.TestCase):
                     "--tcp-port", "20001"]
         try:
             with mock.patch.object(serial_mux, "run_mux_server",
-                                   side_effect=lambda cfg, port: calls.append((cfg, port)) or 0):
+                                   side_effect=lambda cfg, port, workspace=None:
+                                   calls.append((cfg, port)) or 0):
                 try:
                     serial_mux.main()
                 except SystemExit as exc:

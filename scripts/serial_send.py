@@ -14,6 +14,7 @@ if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from serial_runtime import (
+    claim_controller,  # Phase 1: mux controller 写锁申请
     connect_serial,  # F-156 (P2-1): 公共骨架 ②
     output_json,  # F-156: 规范版收编 (字节不变)
     resolve_serial_config,  # F-156 (P2-1): 公共骨架 ①
@@ -97,6 +98,19 @@ def main():
         cfg, args,
         mux_warn="[mux] 警告: 通过多路复用发送数据，如 minicom 同时在写入会导致串口数据冲突",
         fail=lambda code, message: error_exit(code, message, args.json))
+
+    # Phase 1: mux 连接必须申请 controller 写锁, 否则服务端会显式拒绝写入。
+    if getattr(ser, "_serial_skill_using_mux", False):
+        claim = claim_controller(ser)
+        if not claim.get("ok"):
+            try:
+                ser.close()
+            except Exception:
+                pass
+            detail = claim.get("error") or claim.get("code") or "controller_busy"
+            error_exit("controller_busy",
+                       f"mux 写锁申请失败 (另一 controller 正在写入?): {detail}",
+                       args.json)
 
     results = []
     try:

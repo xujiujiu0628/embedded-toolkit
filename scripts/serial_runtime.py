@@ -330,6 +330,44 @@ def get_serial_config(
     return config, sources
 
 
+_CLOSED_MUX_STATES = ("closed", "read_only", "read-only")
+
+
+def _pid_alive(pid) -> bool:
+    """PID 存活探测 (Windows 用 OpenProcess, 绝不 os.kill — F-117 同源)。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except (ProcessLookupError, PermissionError, OSError):
+            return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,
+                                      False, pid)
+        if not handle:
+            return False
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return False
+
+
 def is_mux_alive(mux_info: dict) -> bool:
     """检查 mux 进程是否存活
 
@@ -338,10 +376,19 @@ def is_mux_alive(mux_info: dict) -> bool:
     还可能误杀无关进程）。改为 TCP 连通性探测：mux 本就是 127.0.0.1 上的
     TCP 服务，connect_ex 返回 0 即存活。POSIX 保留 os.kill(pid, 0)。
     两份拷贝中的 serial_mux 版本已删除，统一 import 本实现。
+
+    Phase 1: `state=closed/read_only` 一律视为不可用 (触发 start/status 的
+    僵尸清理); 原生 TCP 模式额外校验 tcp_pid 仍存活 (PID 失效但端口被复用
+    时不误判为可用)。
     """
+    if str(mux_info.get("state") or "").strip().lower() in _CLOSED_MUX_STATES:
+        return False
+    native = str(mux_info.get("mode") or "").strip().lower() == "tcp"
     if os.name == "nt":
         tcp_port = mux_info.get("tcp_port", 0)
         if not tcp_port:
+            return False
+        if native and not _pid_alive(mux_info.get("tcp_pid")):
             return False
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -349,7 +396,8 @@ def is_mux_alive(mux_info: dict) -> bool:
                 return s.connect_ex(("127.0.0.1", int(tcp_port))) == 0
         except OSError:
             return False
-    for pid_key in ("tcp_pid", "pty_pid"):
+    pid_keys = ("tcp_pid",) if native else ("tcp_pid", "pty_pid")
+    for pid_key in pid_keys:
         pid = mux_info.get(pid_key, 0)
         if not pid:
             return False
@@ -463,6 +511,54 @@ def open_serial_port(config: dict, use_mux: bool = True):
     )
     release_control_lines(ser)
     return ser
+
+
+CONTROL_MAGIC = b"\x00LYNX1 "
+
+
+def claim_controller(ser, timeout: float = 1.5) -> dict:
+    """经 mux 控制帧申请独占写锁 (Phase 1)。
+
+    仅在 `open_serial_port` 返回的 mux 连接上有意义 (调用方以
+    `ser._serial_skill_using_mux` 判断)。回执 `hello/controller` 即成功;
+    `hello_denied/controller_busy` 或不可解析回执返回 ok=False + 可读 code。
+    """
+    payload = CONTROL_MAGIC + b'{"role":"controller"}\n'
+    old_timeout = getattr(ser, "timeout", None)
+    try:
+        ser.write(payload)
+        flush = getattr(ser, "flush", None)
+        if flush is not None:
+            flush()
+        ser.timeout = timeout
+        raw = ser.readline()
+    except Exception as exc:
+        return {"ok": False, "code": "mux_handshake_failed", "error": str(exc)}
+    finally:
+        try:
+            ser.timeout = old_timeout
+        except Exception:
+            pass
+    if isinstance(raw, bytes):
+        text = raw.decode("utf-8", errors="replace").strip()
+    else:
+        text = str(raw or "").strip()
+    magic_text = CONTROL_MAGIC.decode("ascii")
+    if text.startswith(magic_text):
+        text = text[len(magic_text):]
+    try:
+        ack = json.loads(text)
+    except ValueError:
+        return {"ok": False, "code": "mux_handshake_failed",
+                "error": f"控制帧回执不可解析: {text[:120]!r}"}
+    if not isinstance(ack, dict):
+        return {"ok": False, "code": "mux_handshake_failed",
+                "error": "控制帧回执非对象"}
+    if ack.get("event") == "hello" and ack.get("role") == "controller":
+        return {"ok": True, "ack": ack}
+    return {"ok": False,
+            "code": ack.get("reason") or ack.get("event") or "controller_busy",
+            "ack": ack}
 
 
 # ── F-156 (P2-1): serial 族公共输出/骨架 — 五入口本地副本收编 ─────────────

@@ -486,8 +486,10 @@ CI 与只读工具（`rm_lookup` / `fsd_coverage` / `expectations_lint` 等纯�
   与 sim-demo 无板闭环全量可跑（CI 每 push 实证），真机烧录仅 Windows 验证过；
   udev 规则、OpenOCD/RTT 与 ESP32 串口的操作模板见
   [`docs/linux-hardware.md`](docs/linux-hardware.md)（模板，非验收记录）。
-- **serial_mux 仅 Linux/macOS**（F-032，socat 依赖）——直连物理串口即可满足
-  verify 全链，RTT/semihosting/UART 采集后端均不经 mux 层。
+- **serial_mux 的 PTY 桥仍仅 Linux/macOS**（F-032，部分收口）——Windows 与无
+  socat 环境走**原生 TCP 模式**（`serial_*` 族经 `socket://127.0.0.1:<port>` 接入），
+  mux 本体已不依赖 socat；有 socat 的 POSIX 环境额外保留 PTY 开口。verify 的
+  UART 采集检测到匹配的活跃 mux 时改为订阅其广播（不抢物理 COM 口）。
 - **v0.5 发布记录 R7 永久 FAILED**（F-169，登记语义）——历史 autocrlf 切换致
   工作树/入库字节永久错位（构造性证据坐实，非篡改）；`release_audit --tag v0.5`
   预期 FAILED，勿当新伤，其余发布记录不受影响。

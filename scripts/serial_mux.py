@@ -1,14 +1,21 @@
-"""Serial 多路复用管理 — 单串口读者 + TCP 广播 + 虚拟 PTY
+"""Serial 多路复用管理 — 单串口读者 + TCP 广播 (+ 可选虚拟 PTY)
 
-限制 (F-032): PTY 虚拟串口层硬依赖 socat, 仅 Linux/macOS 可用 (apt/pacman 安装);
-现阶段 mux 启动无条件先查 socat —— 无 socat (典型 Windows) 时 mux_start 体面
-返回 socat_missing, 整体不可用。"单读者+TCP 广播与 PTY 解耦 (--no-pty)" 列为
-后续增强, 未实现前勿按部分功能规划工作流。
+F-032 收口 (Phase 1): PTY 虚拟串口层仍依赖 socat (仅 Linux/macOS), 但 mux
+本体不再依赖它 —— Windows / 无 socat 环境走**原生 TCP 模式** (`mode: "tcp"`),
+`serial_*` 族经 `socket://127.0.0.1:<port>` 直连; 有 socat 的 POSIX 环境
+保持 `mode: "pty"` 的旧行为 (TCP + PTY 双开口)。
+
+会话角色 (Phase 1): 客户端缺省为 `observer` (只读订阅, 纯字节流兼容); 发送
+`\\x00LYNX1 {"role":"controller"}\\n` 握手可申请独占写锁, 同一时刻仅一个
+`controller`; 非持锁写入收到 `write_rejected` 事件帧 (不丢弃不静默)。
+读循环死亡 → 会话不可逆 `read_only`, 广播带 ISO8601 时间戳的
+`session_closed` 边界事件并落盘。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import signal
@@ -29,6 +36,7 @@ _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from runtime_common import now_iso  # Phase 1: 断线边界事件时间戳
 from serial_runtime import (
     get_serial_config,
     hidden_subprocess_kwargs,  # F-133/i: Popen 控制台窗抑制 (经 serial_runtime 再导出)
@@ -47,6 +55,20 @@ from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 �
 DEFAULT_MUX_PORT = 20001
 DEFAULT_VSERIAL_LINK = "/tmp/serial_mux_vserial"
 STATE_KEY = "serial_mux"
+
+# ── Phase 1: 会话角色 / 控制帧 ────────────────────────────────────────────
+# 控制帧以 NUL 起头, 与固件正文 (printf 文本) 几乎不可能撞车; 纯字节流
+# 订阅者 (serial_monitor/log/hex) 从不发送它, 故缺省即 observer 且零感知。
+CONTROL_MAGIC = b"\x00LYNX1 "
+ROLE_OBSERVER = "observer"
+ROLE_CONTROLLER = "controller"
+SESSION_OPEN = "open"
+SESSION_READ_ONLY = "read_only"
+
+
+def _pty_available() -> bool:
+    """PTY 桥是否可用: 非 Windows 且装了 socat。"""
+    return (not sys.platform.startswith("win")) and shutil.which("socat") is not None
 
 
 def _mutate_mux_state(workspace, mutate) -> None:
@@ -91,10 +113,15 @@ def wait_for_tcp_server(port: int, process: subprocess.Popen, timeout: float = 2
 class SerialMuxServer:
     """单进程打开真实串口，并把 RX 广播给所有 TCP 客户端。"""
 
-    def __init__(self, config: dict, tcp_port: int):
+    def __init__(self, config: dict, tcp_port: int, workspace: str | None = None):
         self.config = config
         self.tcp_port = tcp_port
+        self.workspace = workspace
         self.clients: set[socket.socket] = set()
+        self.roles: dict[socket.socket, str] = {}
+        self.controller: socket.socket | None = None
+        self.session_state = SESSION_OPEN
+        self.closed_at: str | None = None
         self.clients_lock = threading.Lock()
         self.serial_lock = threading.Lock()
         self.stop_event = threading.Event()
@@ -152,6 +179,7 @@ class SerialMuxServer:
                 client.settimeout(0.2)
                 with self.clients_lock:
                     self.clients.add(client)
+                    self.roles.setdefault(client, ROLE_OBSERVER)
                 threading.Thread(target=self._client_read_loop, args=(client,), daemon=True).start()
             except TimeoutError:
                 continue
@@ -171,6 +199,9 @@ class SerialMuxServer:
                 # 静默 set stop_event (旧行为: 父进程早已返回成功, 死因零
                 # 记录 → 排障时 mux "看起来在跑" 实际哑了)。stderr 留痕 +
                 # 失败现场文件, 退出码非 0。
+                # Phase 1: 先把会话不可逆切到 READ_ONLY 并广播带时间戳的
+                # 边界事件 (重连数据绝不混入旧会话), 再走既有死亡留痕。
+                self._enter_read_only(exc)
                 try:
                     print(f"serial_mux: serial read loop died: {exc}",
                           file=sys.stderr)
@@ -185,15 +216,44 @@ class SerialMuxServer:
                 os._exit(1)
 
     def _client_read_loop(self, client: socket.socket):
+        pending = b""
+        handshake_done = False
         while not self.stop_event.is_set():
             try:
                 data = client.recv(4096)
                 if not data:
                     break
-                with self.serial_lock:
-                    assert self.serial_port is not None
-                    self.serial_port.write(data)
-                    self.serial_port.flush()
+                if handshake_done:
+                    self._write_from_client(client, data)
+                    continue
+                pending += data
+                # 首字节不是 NUL → 纯字节流订阅者, 原样当写请求处理。
+                if not pending.startswith(CONTROL_MAGIC[:1]):
+                    handshake_done = True
+                    chunk, pending = pending, b""
+                    self._write_from_client(client, chunk)
+                    continue
+                if not (pending.startswith(CONTROL_MAGIC)
+                        or CONTROL_MAGIC.startswith(pending[:len(CONTROL_MAGIC)])):
+                    handshake_done = True
+                    chunk, pending = pending, b""
+                    self._write_from_client(client, chunk)
+                    continue
+                if not pending.startswith(CONTROL_MAGIC):
+                    continue                      # 控制帧前缀未收全, 等下一片
+                nl = pending.find(b"\n")
+                if nl == -1:
+                    if len(pending) > 8192:       # 防畸形长行, 按数据放行
+                        handshake_done = True
+                        chunk, pending = pending, b""
+                        self._write_from_client(client, chunk)
+                    continue
+                line, rest = pending[:nl], pending[nl + 1:]
+                self._handle_handshake(client, line)
+                handshake_done = True
+                pending = b""
+                if rest:
+                    self._write_from_client(client, rest)
             except TimeoutError:
                 continue
             except OSError:
@@ -202,6 +262,134 @@ class SerialMuxServer:
                 self.stop_event.set()
                 break
         self._remove_client(client)
+
+    # ── Phase 1: 角色 / 控制帧 / 只读锁定 ────────────────────────────────
+
+    def _send_event(self, client: socket.socket, event: dict) -> None:
+        """向单个客户端发控制帧 (显式拒绝/握手回执), 失败即摘除。"""
+        try:
+            frame = (CONTROL_MAGIC
+                     + json.dumps(event, ensure_ascii=False).encode("utf-8")
+                     + b"\n")
+            client.sendall(frame)
+        except OSError:
+            self._remove_client(client)
+
+    def _handle_handshake(self, client: socket.socket, line: bytes) -> None:
+        """解析 `\\x00LYNX1 {"role":...}` 握手; 缺省 observer。"""
+        raw = line[len(CONTROL_MAGIC):] if line.startswith(CONTROL_MAGIC) else line
+        try:
+            req = json.loads(raw.decode("utf-8", errors="replace") or "{}")
+        except ValueError:
+            req = {}
+        if not isinstance(req, dict):
+            req = {}
+        role = str(req.get("role") or ROLE_OBSERVER).strip().lower()
+        if role == ROLE_CONTROLLER:
+            if self.controller is not None and self.controller is not client:
+                self.roles[client] = ROLE_OBSERVER
+                self._send_event(client, {
+                    "event": "hello_denied", "reason": "controller_busy",
+                    "role": ROLE_OBSERVER, "state": self.session_state,
+                    "at": now_iso()})
+                return
+            self.controller = client
+            self.roles[client] = ROLE_CONTROLLER
+        else:
+            self.roles[client] = ROLE_OBSERVER
+        self._send_event(client, {
+            "event": "hello", "role": self.roles[client],
+            "state": self.session_state, "tcp_port": self.tcp_port,
+            "at": now_iso()})
+
+    def _write_from_client(self, client: socket.socket, data: bytes) -> None:
+        """唯一写入口: 只读会话/非持锁写入都显式回帧, 不静默丢弃。"""
+        if not data:
+            return
+        if self.session_state != SESSION_OPEN:
+            self._send_event(client, {
+                "event": "write_rejected", "reason": "session_read_only",
+                "state": self.session_state,
+                "at": self.closed_at or now_iso()})
+            return
+        role = self.roles.get(client, ROLE_OBSERVER)
+        if role != ROLE_CONTROLLER:
+            self._send_event(client, {
+                "event": "write_rejected", "reason": "not_controller",
+                "role": role, "state": self.session_state, "at": now_iso()})
+            return
+        with self.serial_lock:
+            assert self.serial_port is not None
+            self.serial_port.write(data)
+            self.serial_port.flush()
+
+    def _enter_read_only(self, reason: BaseException) -> None:
+        """物理串口断开 → 会话不可逆 READ_ONLY, 广播并落盘边界事件。"""
+        if self.session_state == SESSION_READ_ONLY:
+            return
+        self.session_state = SESSION_READ_ONLY
+        self.closed_at = now_iso()
+        event = {
+            "event": "session_closed", "state": SESSION_READ_ONLY,
+            "at": self.closed_at, "real_port": self.config.get("port"),
+            "tcp_port": self.tcp_port, "reason": str(reason),
+        }
+        self._broadcast_event(event)
+        self._persist_event(event)
+        self._mark_state_closed()
+        self.controller = None
+        ser, self.serial_port = self.serial_port, None
+        if ser is not None:
+            try:
+                ser.close()
+            except Exception:
+                pass
+
+    def _broadcast_event(self, event: dict) -> None:
+        try:
+            frame = (CONTROL_MAGIC
+                     + json.dumps(event, ensure_ascii=False).encode("utf-8")
+                     + b"\n")
+        except Exception:
+            return
+        with self.clients_lock:
+            clients = list(self.clients)
+        dead = []
+        for client in clients:
+            try:
+                client.sendall(frame)
+            except OSError:
+                dead.append(client)
+        for client in dead:
+            self._remove_client(client)
+
+    def _persist_event(self, event: dict) -> None:
+        """边界事件 append 到 JSONL (工程内优先, 否则系统临时目录)。"""
+        try:
+            if self.workspace:
+                log = (Path(self.workspace) / ".workbench" / "logs"
+                       / "serial" / "mux_events.jsonl")
+            else:
+                log = Path(tempfile.gettempdir()) / "serial_mux" / "mux_events.jsonl"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with open(log, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+
+    def _mark_state_closed(self) -> None:
+        """把 state.json 的 serial_mux 会话标成 closed (有 workspace 才写)。"""
+        if not self.workspace:
+            return
+        try:
+            def _mut(s):
+                info = s.get(STATE_KEY)
+                if info:
+                    info["state"] = "closed"
+                    info["closed_at"] = self.closed_at
+            _mutate_mux_state(self.workspace, _mut)
+        except Exception:
+            pass
 
     def _broadcast(self, data: bytes):
         dead = []
@@ -218,6 +406,9 @@ class SerialMuxServer:
     def _remove_client(self, client: socket.socket):
         with self.clients_lock:
             self.clients.discard(client)
+            self.roles.pop(client, None)
+            if self.controller is client:
+                self.controller = None
         try:
             client.close()
         except OSError:
@@ -245,22 +436,15 @@ class SerialMuxServer:
                 pass
 
 
-def run_mux_server(config: dict, tcp_port: int) -> int:
-    return SerialMuxServer(config, tcp_port).run()
+def run_mux_server(config: dict, tcp_port: int,
+                   workspace: str | None = None) -> int:
+    return SerialMuxServer(config, tcp_port, workspace=workspace).run()
 
 
 def start_mux(port: str, baudrate: int | None, workspace: str | None, vserial_link: str):
-    """启动串口多路复用"""
-    if not shutil.which("socat"):
-        return make_result(
-            success=False,
-            action="mux_start",
-            summary="socat 未安装",
-            error={"code": "socat_missing",
-                   "message": "mux 的 PTY 虚拟串口层依赖 socat (仅 Linux/macOS: "
-                              "apt install socat / pacman -S socat); 现阶段无 socat "
-                              "则整个 mux 不可用, Windows 不支持 (解耦为后续增强)"},
-        )
+    """启动串口多路复用 (Phase 1: 无 socat → 原生 TCP 模式, 不再早退)。"""
+    pty_mode = _pty_available()
+    mode = "pty" if pty_mode else "tcp"
 
     # 只读检查已运行的 mux (F-019: 后续可能清理保存, 用隔离加载防"损坏→覆写")
     existing = load_workspace_state_for_update(workspace).get(STATE_KEY)
@@ -270,11 +454,12 @@ def start_mux(port: str, baudrate: int | None, workspace: str | None, vserial_li
                 success=False,
                 action="mux_start",
                 summary="Mux 已在运行",
-                error={"code": "already_running", "message": f"Mux 已在运行 (TCP:{existing['tcp_port']}, PTY:{existing['vserial']})"},
+                error={"code": "already_running", "message": f"Mux 已在运行 (TCP:{existing['tcp_port']}, PTY:{existing.get('vserial')})"},
                 details=existing,
             )
         else:
             # 清理僵尸状态 (F-127: 持锁读最新再改, 不回滚他人条目)
+            # Phase 1: PID 失效 / 探活失败 / 会话已 closed 都走这里。
             _mutate_mux_state(workspace, lambda s: s.pop(STATE_KEY, None))
 
     # 获取串口配置
@@ -321,9 +506,14 @@ def start_mux(port: str, baudrate: int | None, workspace: str | None, vserial_li
         str(cfg["stopbits"]),
         "--tcp-port",
         str(tcp_port),
+        "--mode",
+        mode,
     ]
-    # Layer 2: TCP client → 虚拟 PTY (供 minicom)
-    cmd2 = ["socat", "-d", "-d", f"PTY,link={vserial_link},raw,echo=0", f"TCP:127.0.0.1:{tcp_port}"]
+    if workspace:
+        cmd1.extend(["--workspace", str(Path(workspace).resolve())])
+    # Layer 2 (仅 pty 模式): TCP client → 虚拟 PTY (供 minicom)
+    cmd2 = (["socat", "-d", "-d", f"PTY,link={vserial_link},raw,echo=0",
+             f"TCP:127.0.0.1:{tcp_port}"] if pty_mode else None)
 
     try:
         # F-133/i: hidden_subprocess_kwargs — Windows 不弹控制台窗
@@ -346,32 +536,34 @@ def start_mux(port: str, baudrate: int | None, workspace: str | None, vserial_li
                 error={"code": "port_open_failed", "message": f"串口 {real_port} 打开失败，请检查是否被占用"},
             )
 
-        p2 = subprocess.Popen(cmd2, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL,
-                              **hidden_subprocess_kwargs())
-        _mux_procs.append(p2)
-        time.sleep(0.3)
-        if p2.poll() is not None:
-            p1.terminate()
-            p1.wait()
-            return make_result(
-                success=False,
-                action="mux_start",
-                summary="无法创建虚拟串口",
-                error={"code": "pty_failed", "message": "虚拟 PTY 创建失败"},
-            )
+        p2 = None
+        if cmd2 is not None:
+            p2 = subprocess.Popen(cmd2, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL,
+                                  **hidden_subprocess_kwargs())
+            _mux_procs.append(p2)
+            time.sleep(0.3)
+            if p2.poll() is not None:
+                p1.terminate()
+                p1.wait()
+                return make_result(
+                    success=False,
+                    action="mux_start",
+                    summary="无法创建虚拟串口",
+                    error={"code": "pty_failed", "message": "虚拟 PTY 创建失败"},
+                )
 
-        if not os.path.exists(vserial_link):
-            p1.terminate()
-            p2.terminate()
-            p1.wait()
-            p2.wait()
-            return make_result(
-                success=False,
-                action="mux_start",
-                summary="虚拟串口未创建",
-                error={"code": "pty_not_created", "message": f"PTY 链接 {vserial_link} 未创建"},
-            )
+            if not os.path.exists(vserial_link):
+                p1.terminate()
+                p2.terminate()
+                p1.wait()
+                p2.wait()
+                return make_result(
+                    success=False,
+                    action="mux_start",
+                    summary="虚拟串口未创建",
+                    error={"code": "pty_not_created", "message": f"PTY 链接 {vserial_link} 未创建"},
+                )
 
     except Exception as e:
         # F-097: 异常路径同样回收已启动的子进程 (p2 可能尚未创建)
@@ -389,10 +581,12 @@ def start_mux(port: str, baudrate: int | None, workspace: str | None, vserial_li
         )
 
     mux_info = {
+        "mode": mode,
+        "state": SESSION_OPEN,
         "tcp_port": tcp_port,
         "tcp_pid": p1.pid,
-        "pty_pid": p2.pid,
-        "vserial": vserial_link,
+        "pty_pid": p2.pid if p2 is not None else None,
+        "vserial": vserial_link if pty_mode else None,
         "real_port": real_port,
         "baudrate": cfg["baudrate"],
         "bytesize": cfg.get("bytesize", 8),
@@ -415,10 +609,14 @@ def start_mux(port: str, baudrate: int | None, workspace: str | None, vserial_li
         "encoding": cfg.get("encoding", "utf-8"),
     })
 
+    if pty_mode:
+        summary = f"Mux 已启动: {real_port} -> TCP:{tcp_port} -> PTY:{vserial_link}"
+    else:
+        summary = f"Mux 已启动 (原生 TCP): {real_port} -> TCP:127.0.0.1:{tcp_port}"
     return make_result(
         success=True,
         action="mux_start",
-        summary=f"Mux 已启动: {real_port} -> TCP:{tcp_port} -> PTY:{vserial_link}",
+        summary=summary,
         details=mux_info,
     )
 
@@ -499,12 +697,21 @@ def status_mux(workspace: str | None = None):
             details={"running": False, "cleaned": True},
         )
 
+    mode = mux_info.get("mode") or ("pty" if mux_info.get("vserial") else "tcp")
+    if mode == "pty":
+        summary = (f"Mux 运行中: {mux_info.get('real_port')} -> "
+                   f"TCP:{mux_info.get('tcp_port')} -> PTY:{mux_info.get('vserial')}")
+    else:
+        summary = (f"Mux 运行中 (原生 TCP): {mux_info.get('real_port')} -> "
+                   f"TCP:127.0.0.1:{mux_info.get('tcp_port')}")
     return make_result(
         success=True,
         action="mux_status",
-        summary=f"Mux 运行中: {mux_info.get('real_port')} -> TCP:{mux_info.get('tcp_port')} -> PTY:{mux_info.get('vserial')}",
+        summary=summary,
         details={
             "running": True,
+            "mode": mode,
+            "state": mux_info.get("state", SESSION_OPEN),
             "real_port": mux_info.get("real_port"),
             "tcp_port": mux_info.get("tcp_port"),
             "vserial": mux_info.get("vserial"),
@@ -524,6 +731,8 @@ def main():
         serve_parser.add_argument("--parity", required=True)
         serve_parser.add_argument("--stopbits", type=int, required=True)
         serve_parser.add_argument("--tcp-port", type=int, required=True)
+        serve_parser.add_argument("--mode", default="tcp", choices=("tcp", "pty"))
+        serve_parser.add_argument("--workspace", default=None)
         args = serve_parser.parse_args(sys.argv[2:])
         config = {
             "port": args.port,
@@ -531,13 +740,16 @@ def main():
             "bytesize": args.bytesize,
             "parity": args.parity,
             "stopbits": args.stopbits,
+            "mode": args.mode,
         }
-        sys.exit(run_mux_server(config, args.tcp_port))
+        sys.exit(run_mux_server(config, args.tcp_port,
+                                workspace=args.workspace))
 
     parser = argparse.ArgumentParser(
         description="Serial 多路复用管理",
-        epilog=("平台限制 (F-032): PTY 虚拟串口层依赖 socat, 仅 Linux/macOS 可用; "
-                "Windows 上 start 返回 socat_missing。verify 全链可直连物理串口, 不经 mux 层。"),
+        epilog=("平台说明 (F-032 / Phase 1): Windows 或无 socat 环境走原生 TCP 模式 "
+                "(serial_* 族经 socket://127.0.0.1:<port> 接入); 有 socat 的 POSIX "
+                "环境额外创建 PTY。verify 全链可直连物理串口, 不经 mux 层。"),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", help="子命令")
 
