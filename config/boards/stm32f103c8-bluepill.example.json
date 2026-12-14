@@ -1,0 +1,27 @@
+{
+  "board_id": "stm32f103c8-bluepill",
+  "name": "Blue Pill / STM32F103C8T6",
+  "chip": "stm32f103",
+  "probe": {
+    "backend": "openocd",
+    "interface": "interface/stlink.cfg",
+    "target": "target/stm32f1x.cfg"
+  },
+  "uart": {
+    "baudrate": 115200,
+    "bridge_chip": "CH340",
+    "note": "板载 USB-TTL 通常接 PA9(TX)/PA10(RX); 开端口会拉 DTR/RTS, 固件需容忍一次复位"
+  },
+  "pins": {
+    "led": {"port": "C", "pin": 13, "active": "low"},
+    "button": {"port": "A", "pin": 0, "active": "high"},
+    "uart": {
+      "tx": {"port": "A", "pin": 9},
+      "rx": {"port": "A", "pin": 10}
+    }
+  },
+  "docs": [
+    {"title": "STM32F103x8/xB Datasheet", "url": "https://www.st.com/resource/en/datasheet/stm32f103c8.pdf"},
+    {"title": "RM0008 Reference Manual", "url": "https://www.st.com/resource/en/reference_manual/rm0008.pdf"}
+  ]
+}

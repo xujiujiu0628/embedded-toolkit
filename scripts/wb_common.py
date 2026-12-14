@@ -6,6 +6,7 @@ TOOLKIT_ROOT 从本文件位置推导（scripts/ 的父目录）。
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -267,6 +268,116 @@ def load_ref():
     rm_lookup 三份逐字拷贝收编到 Layer 0)。"""
     with open(REF_PATH, encoding="utf-8") as f:
         return json.load(f)
+
+
+# ── F-284 (Phase 3): 板卡一等实体 (Board Profile) ─────────────────────────
+# 三层解耦: 芯片层 data/<chip>-ref.json -> 板卡层 config/boards/<id>.json ->
+# 本机层 machine.json。板卡档案只提供连接/引脚/文档提示, **不得携带
+# evidence** —— 证据等级只由 verify 的运行结果产生。
+BOARDS_DIR = os.path.join(TOOLKIT_ROOT, "config", "boards")
+_BOARD_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_BOARD_REQUIRED = ("board_id", "name", "chip", "probe", "uart", "pins", "docs")
+
+
+class BoardProfileError(ValueError):
+    """板卡档案缺失/非法 — 显式点名, 禁裸 traceback。"""
+
+
+def _board_candidates(board_id, boards_dir=None):
+    base = boards_dir or BOARDS_DIR
+    for name in (f"{board_id}.json", f"{board_id}.example.json"):
+        path = os.path.join(base, name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def list_boards(boards_dir=None):
+    """列出可用 board_id (example 模板计入, 同 id 去重)。"""
+    base = boards_dir or BOARDS_DIR
+    ids = set()
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return []
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        stem = name[:-5]
+        if stem.endswith(".example"):
+            stem = stem[:-len(".example")]
+        if _BOARD_ID_RE.match(stem):
+            ids.add(stem)
+    return sorted(ids)
+
+
+def board_path(board_id, boards_dir=None):
+    """解析板卡档案路径; 非法 id / 不存在都抛 BoardProfileError。"""
+    if not isinstance(board_id, str) or not _BOARD_ID_RE.match(board_id):
+        raise BoardProfileError(
+            f"非法 board_id: {board_id!r} (仅允许字母数字与 ._-)")
+    path = _board_candidates(board_id, boards_dir)
+    if not path:
+        avail = ", ".join(list_boards(boards_dir)) or "(无)"
+        raise BoardProfileError(f"板卡档案不存在: {board_id!r}; 可用: {avail}")
+    return path
+
+
+def load_board(board_id, boards_dir=None):
+    """加载并校验板卡档案 (不改动 load_machine/load_ref 行为)。"""
+    path = board_path(board_id, boards_dir)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            board = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise BoardProfileError(f"板卡档案不可读/损坏: {path} ({exc})") from exc
+    if not isinstance(board, dict):
+        raise BoardProfileError(f"板卡档案顶层非对象: {path}")
+    missing = [k for k in _BOARD_REQUIRED if k not in board]
+    if missing:
+        raise BoardProfileError(f"板卡档案缺字段 {missing}: {path}")
+    if "evidence" in board:
+        raise BoardProfileError(
+            f"板卡档案不得携带 evidence 字段 (板卡只是连接提示, 不是证据): {path}")
+    if board.get("board_id") != board_id:
+        raise BoardProfileError(
+            f"板卡档案 board_id 不匹配: 文件内 {board.get('board_id')!r} "
+            f"!= 请求 {board_id!r} ({path})")
+    for key in ("probe", "uart", "pins"):
+        if not isinstance(board[key], dict):
+            raise BoardProfileError(f"板卡档案 {key} 须为对象: {path}")
+    if not isinstance(board["docs"], list):
+        raise BoardProfileError(f"板卡档案 docs 须为数组: {path}")
+    return board
+
+
+def resolve_chip_ref(chip):
+    """芯片层: data/<chip>-ref.json 存在则返回路径, 否则 None (不猜)。"""
+    if not isinstance(chip, str) or not _BOARD_ID_RE.match(chip):
+        return None
+    path = os.path.join(TOOLKIT_ROOT, "data", f"{chip}-ref.json")
+    return path if os.path.isfile(path) else None
+
+
+def board_from_workspace(workspace=None):
+    """读工程 .workbench/config.json 的 `board` / `board_id` 键; 无则 None。"""
+    ws = workspace or find_project_root(os.getcwd())
+    if not ws:
+        return None
+    cfg_path = os.path.join(ws, ".workbench", "config.json")
+    if not os.path.isfile(cfg_path):
+        cfg_path = os.path.join(ws, ".embeddedskills", "config.json")
+    try:
+        with open(cfg_path, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cfg, dict):
+        return None
+    board_id = cfg.get("board") or cfg.get("board_id")
+    if not board_id:
+        return None
+    return load_board(str(board_id))
 
 
 def sha256_file(path):

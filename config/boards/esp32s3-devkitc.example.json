@@ -1,0 +1,27 @@
+{
+  "board_id": "esp32s3-devkitc",
+  "name": "ESP32-S3-DevKitC-1",
+  "chip": "esp32s3",
+  "probe": {
+    "backend": "esptool",
+    "chip": "esp32s3",
+    "after": "hard_reset"
+  },
+  "uart": {
+    "baudrate": 115200,
+    "bridge_chip": "CP2102N / CH340",
+    "note": "USB-JTAG 与 UART 可能分属两个 COM 口; 采集前确认 capture.port 指向 UART 桥"
+  },
+  "pins": {
+    "led": {"port": "GPIO", "pin": 2, "active": "high"},
+    "button": {"port": "GPIO", "pin": 0, "active": "low"},
+    "uart": {
+      "tx": {"port": "GPIO", "pin": 43},
+      "rx": {"port": "GPIO", "pin": 44}
+    }
+  },
+  "docs": [
+    {"title": "ESP32-S3-DevKitC-1 User Guide", "url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide.html"},
+    {"title": "ESP32-S3 Technical Reference Manual", "url": "https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf"}
+  ]
+}

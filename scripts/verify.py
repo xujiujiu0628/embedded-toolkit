@@ -456,6 +456,10 @@ def _parse_args(argv=None):
     parser.add_argument("--strict", action="store_true",
                         help="--doctor 用: warn/fail 任一存在则退出 1 (真机 CI 门禁用; "
                              "默认诊断报告恒退出 0)")
+    parser.add_argument("--bundle", nargs="?", const="", default=None,
+                        metavar="PATH",
+                        help="--doctor 用: 导出脱敏诊断包 ZIP (省略 PATH 时写 "
+                             "~/.embedded-toolkit/diagnostic-bundles/)")
     parser.add_argument("--task-origin", dest="task_origin",
                         choices=list(HIL_ORIGINS), default="manual",
                         help="F-046 HIL 任务来源 (manual=手动, schedule=定时/CI, "
@@ -496,12 +500,21 @@ def _run_doctor(args) -> None:
 
     F-235: 显式给了工程路径 (--project, 或模块级 WORKSPACE 已钉) 时按该工程
     的 gcc.toolchain 报对应工具链 (wch 工程报 riscv-wch-elf 与 wch openocd);
-    都没有时保持 arm 缺省语义 (R3)。"""
+    都没有时保持 arm 缺省语义 (R3)。
+    F-284: `--bundle [PATH]` 额外导出脱敏诊断包 (ZIP)。"""
     report = doctor_report(workspace=args.project or WORKSPACE)
+    bundle_arg = getattr(args, "bundle", None)
+    if bundle_arg is not None:
+        from diag_bundle import build_bundle
+        report["bundle"] = build_bundle(
+            report, workspace=args.project or WORKSPACE,
+            output_path=bundle_arg or None)
     if args.json:
         output_json(report)
     else:
         _print_doctor(report)
+    if bundle_arg is not None:
+        print(f"诊断包: {report['bundle']['path']}", file=sys.stderr)
     if getattr(args, "strict", False) and strict_exit_code(report):
         sys.exit(1)
 

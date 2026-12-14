@@ -43,6 +43,7 @@ etk-expectations-lint = "expectations_lint:main"
 etk-gen-periph = "gen_periph:main"
 etk-rm-lookup = "rm_lookup:main"
 etk-hardfault = "hardfault:main"
+etk-toolchain = "toolchain_selfcheck:main"
 
 # F-267: 可选依赖收口。requirements-mcp.txt 仍是 MCP 接入的权威清单,
 # 本表与它**逐条同步** (tests/test_pyproject_manifest.py 双向钉住):
@@ -61,6 +62,7 @@ py-modules = [
     "checkpoint_ledger",
     "coverage_lint",
     "cube_usercode",
+    "diag_bundle",
     "doctor",
     "duration_profile",
     "esp_runtime",
@@ -101,6 +103,7 @@ py-modules = [
     "serial_scan",
     "serial_send",
     "svd_to_json",
+    "toolchain_selfcheck",
     "verify",
     "verify_backend",
     "verify_build",

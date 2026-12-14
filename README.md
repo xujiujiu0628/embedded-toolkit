@@ -38,7 +38,7 @@ CHANGELOG 有对应条目与证据 commit——**状态类事实以 CHANGELOG �
 - **门禁失败即回滚**——G0→G3 四道检查（工作树干净 → 探针连通预检 →
   clean rebuild 重跑判定 + xfail 翻转确认 → 落记录打 annotated tag），
   **任一环失败自动回滚**
-- **MCP 正门**——六个核心工具有界包装：子进程透传、入参白名单、
+- **MCP 正门**——七个核心工具有界包装：子进程透传、入参白名单、
   **不给 agent 任意 shell**
 - **纯 mock 回归套件**——不碰硬件、零第三方依赖（仅串口族需 pyserial），
   Windows/Linux 双腿全绿由 CI 每 push 实证
@@ -352,8 +352,9 @@ python scripts/release.py --project <工程根> --tag v1.0.0 --dry-run
 | `scripts/rm_lookup.py` | STM32F103 55 外设寄存器/位域/引脚速查（JSON 知识库） | `python scripts/rm_lookup.py --list` |
 | `scripts/gen_periph.py` | 参数 → 寄存器级 C 初始化代码 / 外设文档（时钟经 `--hclk`/`--pclk1`/`--pclk2` 参数化，定时器内核时钟按 RM0008 §7.3.7 派生；SPI 帮手逐字节排空 RX，F-178；细则 `--help`） | `python scripts/gen_periph.py --help` |
 | `scripts/capture_sim.py` | sim 采集会话：qemu-system-arm 直接加载 elf（无板闭环，F-150） | 经 `verify.py` 消费（见「先无硬件尝鲜」） |
-| `scripts/mcp_server.py` | MCP 接入：六工具有界包装（见「MCP 接入」），零业务复制 | 见「MCP 接入」节 |
-| `scripts/verify.py --doctor` | 环境矩阵诊断（默认恒退出 0）；`--strict` 时 warn/fail 任一存在退出 1 | `python scripts/verify.py --doctor --json --strict` |
+| `scripts/mcp_server.py` | MCP 接入：七工具有界包装（见「MCP 接入」），零业务复制 | 见「MCP 接入」节 |
+| `scripts/verify.py --doctor` | 环境矩阵诊断（默认恒退出 0）；`--strict` 时 warn/fail 任一存在退出 1；`--bundle [PATH]` 另导出脱敏诊断 ZIP（F-284） | `python scripts/verify.py --doctor --json --strict`<br>`python scripts/verify.py --doctor --bundle` |
+| `scripts/toolchain_selfcheck.py` | 受控工具链自检 / SHA-256 校验安装：只写 `~/.embedded-toolkit/toolchains/`，**绝不改 PATH**（F-284） | `python scripts/toolchain_selfcheck.py --json`<br>`python scripts/toolchain_selfcheck.py --install spec.json --backfill gcc_path` |
 
 ### 真机工具（需板子/探针）
 
@@ -401,11 +402,22 @@ OS 级文件锁）——同一探针/板子同时只被一个 agent（或同一�
 冲突方收到 `resource_busy` + 持有者 purpose/获取时间，`--lease-wait N` 可有界
 等待。它与 `.workbench/state.json` 的写锁（F-127，防数据竞争）是两层，互不替代。
 
+**板卡档（`config/boards/`，F-284）**：板卡是一等实体。`config/boards/<board_id>.json`
+固定六段——`board_id` / `chip` / `probe` / `uart` / `pins` / `docs`（模板见
+`*.example.json`），经 `wb_common.load_board()` 校验加载。三层配置各管一段：
+`data/<chip>-ref.json`（芯片级参考）→ `config/boards/*.json`（这块板的接线与探针）
+→ `machine.json`（本机可执行文件路径）。板卡档**不接受 `evidence` 键**——证据等级
+只能由 verify 产生，配置文件不得自称已验证。工程侧在 `.workbench/config.json`
+写 `"board": "<board_id>"`，`board_from_workspace()` 读取；未写时回退旧行为
+（既有工程加载契约不变）。
+
 ## MCP 接入（AI agent 第一接口）
 
-把六个核心工具包装成有界 MCP 工具（stdio transport）：`run_verify` /
+把七个核心工具包装成有界 MCP 工具（stdio transport）：`run_verify` /
 `lint_expectations` / `gen_peripheral` / `rm_lookup` / `diagnose_hardfault`
-（仅解析不触探针）/ `doctor`。安全设计：工具=对现有脚本的子进程透传（零业务
+（仅解析不触探针）/ `doctor`（可选 `bundle=true` 导出脱敏诊断包）/ `serial_status`
+（只读：mux 状态与当前会话角色）。MCP 触发的串口写一律强制
+`actor="ai"`（F-283）。安全设计：工具=对现有脚本的子进程透传（零业务
 逻辑复制，CLI 仍是唯一事实源）、入参白名单校验、**不给 agent 任意 shell**。
 
 ```bash

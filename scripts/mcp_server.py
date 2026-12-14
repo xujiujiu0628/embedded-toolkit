@@ -166,11 +166,15 @@ _TOOL_REGISTRY: dict = {
     },
     "doctor": {
         "script": "verify.py",
-        "description": "环境预检: toolkit/Python/machine.json/gcc/openocd/make 矩阵。",
+        "description": ("环境预检: toolkit/Python/machine.json/gcc/openocd/make "
+                        "矩阵; bundle=true 时额外导出脱敏诊断包 ZIP。"),
         "requires_project": False,
         "fixed_flags": ["--doctor", "--json"],
         "default_timeout": _DEFAULT_TIMEOUT,
-        "params": {},
+        "params": {
+            "bundle": ("boolean", None, "--bundle",
+                       "导出脱敏诊断包 ZIP (写默认目录, 不接受路径)"),
+        },
     },
     "serial_status": {
         "script": "serial_mux.py",

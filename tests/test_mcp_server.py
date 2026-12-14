@@ -743,5 +743,17 @@ class BuildServerTests(unittest.TestCase):
         self.assertEqual(rc, 0)
 
 
+class DoctorBundleParamTests(unittest.TestCase):
+    """Phase 3: doctor --bundle 走白名单布尔参数, 不开放任意路径。"""
+
+    def test_bundle_true_maps_to_flag(self):
+        plan = mcp_server.plan_tool_call("doctor", {"bundle": True})
+        self.assertIn("--bundle", plan["argv"])
+
+    def test_bundle_false_omits_flag(self):
+        plan = mcp_server.plan_tool_call("doctor", {"bundle": False})
+        self.assertNotIn("--bundle", plan["argv"])
+
+
 if __name__ == "__main__":
     unittest.main()
