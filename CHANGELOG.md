@@ -8,6 +8,33 @@
 > 口径: v0.13 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
 
+- **F-284 (feat, profile): 板卡一等实体 + 工具链受控自检/SHA-256 安装 + doctor 脱敏诊断包**（证据 commit `9f111af`）:
+  **背景**: 芯片参考 (`data/*-ref.json`) 与 `machine.json` 之间缺一层"这块板是
+  什么"的稳定描述; 工具链靠手工配置、无完整性校验; 故障取证靠人肉收集, 易夹带
+  本机路径与凭据。
+  **改动**:
+  ① `wb_common`: 板卡档 `config/boards/<board_id>.json` (六段 `board_id`/
+     `name`/`chip`/`probe`/`uart`/`pins`/`docs`), 新增 `load_board` /
+     `list_boards` / `board_path` / `board_from_workspace` / `resolve_chip_ref`;
+     板卡档携带 `evidence` 键即拒绝加载 (证据只能由 verify 产生);
+     `load_machine` / `load_ref` 契约不变。
+  ② `toolchain_selfcheck`: `install_toolchain` 固定版本 + SHA-256, 暂存目录解压,
+     ZIP 越界 / tar 链接条目拒绝, 校验失败目标目录不落; 只写
+     `~/.embedded-toolkit/toolchains/`, **不改 PATH**; `check_toolchain` 四态
+     (ok/missing/placeholder/skipped); `backfill_machine_json` 只改指定键;
+     新增 CLI (`--install/--backfill/--json`) 与 `etk-toolchain` 入口。
+  ③ `diag_bundle` + `verify --doctor --bundle [PATH]`: 打包 doctor / machine /
+     serial_mux 审计摘要 / board / env / last_failure, 文本统一脱敏
+     (`<home>` / `<user>` / `<redacted>`), 返回 path + sha256。
+  ④ `mcp_server`: doctor 增 `bundle` 布尔参数。
+  **验证口径（诚实登记）**: 板卡一等实体、受控工具链自检/SHA-256 安装与
+  doctor --bundle 脱敏诊断包**已由纯 mock 套件与 CLI 冒烟实证**——
+  `python -m unittest discover -s tests` 2489 例 OK (skipped=4)、
+  `ruff check scripts tests` 全绿; **本分支未推送, CI 未触发**; **真机待实测**。
+  **边界**: 板卡档尚未驱动 verify 自动选参 (探针/串口仍走工程 config.json);
+  工具链未做真实上游网络安装 (仅本地假下载验证 SHA/解压/清理/回填);
+  `--bundle` 尚未用真实故障现场人工审阅。
+
 - **F-283 (feat, serial): ai/human/system 三角色审计 + 人工干预 G2 阻断**（证据 commit `44cf271`）:
   **背景**: Phase 1 的 observer/controller 只解决"谁能写", 没解决"谁写了";
   人工在采集窗内敲串口会把人工输出混进自动验证证据。
