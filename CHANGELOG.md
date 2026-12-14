@@ -8,6 +8,31 @@
 > 口径: v0.13 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
 
+- **F-283 (feat, serial): ai/human/system 三角色审计 + 人工干预 G2 阻断**（证据 commit `44cf271`）:
+  **背景**: Phase 1 的 observer/controller 只解决"谁能写", 没解决"谁写了";
+  人工在采集窗内敲串口会把人工输出混进自动验证证据。
+  **改动**:
+  ① `serial_mux`: 每次连接由服务端分配 `session_id`; 三角色 `ai/human/system`
+     (非法 actor → `hello_denied/bad_actor`); 所有写尝试落
+     `write_audit.jsonl` (`ts/epoch/session_id/actor/role/accepted/bytes/sha256`),
+     会话开/握手/关落 `session_audit.jsonl`; 控制帧只回发送者。
+  ② `serial_runtime`: `resolve_actor()` (环境变量 `EMBEDDED_TOOLKIT_ACTOR`
+     优先)、`hello_session()`; `serial_send` 以 human 身份申请 controller。
+  ③ `serial_log`: mux 下建立 observer 会话并写 `<output>.meta.json` 旁车。
+  ④ `esp_runtime.step_capture_uart`: 采集窗内读审计档, human 已接受写入 →
+     `human_intervention` / `human_session_id` / `human_write_count`。
+  ⑤ `verify`: 采集元数据提升到最终结果顶层。
+  ⑥ `release` G2: `human_intervention=True` 硬拦, 无豁免旗标; 四档 evidence
+     枚举不变 (板子确实跑过, 问题在"纯净自动化"前提)。
+  ⑦ `mcp_server`: `actor` 入参在 `plan_tool_call` 与 `_validate_param` 双重
+     拒绝; 子进程强制 `EMBEDDED_TOOLKIT_ACTOR=ai`; 新增只读 `serial_status`。
+  **验证口径（诚实登记）**: 三角色审计、人工介入标记与 G2 阻断**已由纯 mock
+  套件实证**——`python -m unittest discover -s tests` 2458 例 OK (skipped=4)、
+  `ruff check scripts tests` 全绿；**本分支未推送，CI 未触发**；**真机 COM 口
+  尚待实测**（真实串口下的 session 归属、采集窗边界与人工写入检测均未上板）。
+  **边界**: 人工检测依赖 mux 与 verify 同一 workspace 的审计档; 直连串口无法
+  检测; 只有已接受写入计入。
+
 - **F-282 (feat, serial): Windows 原生 TCP serial_mux、写仲裁与断线只读锁定**（证据 commit `0703eb3`）:
   **背景**: F-032 的 socat 硬依赖使 mux 在 Windows 整体不可用; verify 的 UART
   采集与 serial_monitor 会抢同一物理 COM 口。
