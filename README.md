@@ -409,7 +409,8 @@ OS 级文件锁）——同一探针/板子同时只被一个 agent（或同一�
 → `machine.json`（本机可执行文件路径）。板卡档**不接受 `evidence` 键**——证据等级
 只能由 verify 产生，配置文件不得自称已验证。工程侧在 `.workbench/config.json`
 写 `"board": "<board_id>"`，`board_from_workspace()` 读取；未写时回退旧行为
-（既有工程加载契约不变）。
+（既有工程加载契约不变）。仓内只收 `*.example.json` 模板，真实板卡档被
+`.gitignore` 忽略——属本机状态，升级仓库代码不会覆盖它（`machine.json` 同理）。
 
 ## MCP 接入（AI agent 第一接口）
 

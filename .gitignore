@@ -1,6 +1,12 @@
 __pycache__/
 *.pyc
 machine.json
+# F-284: 板卡档——仓内只收 .example.json 模板; 真实板卡档是本机状态, 不入库
+config/boards/*.json
+!config/boards/*.example.json
+# F-284: 工具链缓存 / 诊断包默认在 ~/.embedded-toolkit/ (仓外); 若被
+# EMBEDDED_TOOLKIT_TOOLCHAIN_ROOT 等指到仓内, 也不入库
+.embedded-toolkit/
 .mcp.json
 .superpowers/
 .claude/
