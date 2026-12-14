@@ -314,6 +314,17 @@ def run_gates(ws, tag, allow_xfail, timeout, openocd_exe,
                        "非真机证据不得进发布门禁\n"
                        "  或 --allow-non-hardware-evidence 显式豁免"
                        " (evidence_waiver 留痕入档, 审计 R8 可见)"), {}
+    # F-283 (Phase 2 收口): 人工干预门 — 采集窗内若检测到 human actor 的
+    # 已接受串口写入, 该次采集混入了人工触发输出, 不是纯净自动化证据。
+    # 不设豁免旗标: 证据等级仍是 hardware_validated (板子确实跑过), 但
+    # "无人工介入"这条前提不成立 —— 正确处置是重跑, 不是降级或豁免。
+    if res.get("human_intervention") is True:
+        sid = res.get("human_session_id") or "(未记录)"
+        return False, ("G2 人工干预门: 采集窗口内检测到人工串口写入干预 "
+                       f"(human_session_id={sid}) — 该次采集不是纯净自动化"
+                       "证据, 禁止发布\n"
+                       "  请关闭 serial_send/串口助手等人工输入后重跑一次"
+                       "无人工干预的验证"), {}
     # 台账完整性门 (2026-11-18, 对标 agentic-hil "audit 写不出即判红"):
     # verify 的 audit 块只在**追加失败**时出现;
     # 硬件动作已发生、账却没落盘, 意味着"发生过什么"这条链断了, 该次运行

@@ -17,6 +17,7 @@ from serial_runtime import (
     claim_controller,  # Phase 1: mux controller 写锁申请
     connect_serial,  # F-156 (P2-1): 公共骨架 ②
     output_json,  # F-156: 规范版收编 (字节不变)
+    resolve_actor,  # Phase 2: ai/human/system 身份
     resolve_serial_config,  # F-156 (P2-1): 公共骨架 ①
     update_state_entry,
 )
@@ -101,7 +102,7 @@ def main():
 
     # Phase 1: mux 连接必须申请 controller 写锁, 否则服务端会显式拒绝写入。
     if getattr(ser, "_serial_skill_using_mux", False):
-        claim = claim_controller(ser)
+        claim = claim_controller(ser, actor=resolve_actor("human"))
         if not claim.get("ok"):
             try:
                 ser.close()

@@ -15,6 +15,7 @@ F-032 收口 (Phase 1): PTY 虚拟串口层仍依赖 socat (仅 Linux/macOS), �
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -29,6 +30,8 @@ import sys as _sys
 import tempfile
 import threading
 import time
+import uuid
+from datetime import datetime
 from pathlib import Path
 from pathlib import Path as _Path
 
@@ -36,7 +39,6 @@ _SCRIPTS_DIR = _Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in _sys.path:
     _sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from runtime_common import now_iso  # Phase 1: 断线边界事件时间戳
 from serial_runtime import (
     get_serial_config,
     hidden_subprocess_kwargs,  # F-133/i: Popen 控制台窗抑制 (经 serial_runtime 再导出)
@@ -49,6 +51,7 @@ from serial_runtime import (
     save_project_config,
     save_workspace_state,
     state_write_lock,  # F-127 (工单 P1-3): state 读改写锁
+    workspace_root,  # Phase 2: 未显式给 workspace 时按 cwd 落审计
 )
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
 
@@ -64,6 +67,17 @@ ROLE_OBSERVER = "observer"
 ROLE_CONTROLLER = "controller"
 SESSION_OPEN = "open"
 SESSION_READ_ONLY = "read_only"
+
+# Phase 2: 三角色隔离 — 每次连接由服务端分配独立 session_id, 所有写入落审计。
+ACTOR_AI = "ai"
+ACTOR_HUMAN = "human"
+ACTOR_SYSTEM = "system"
+ACTORS = (ACTOR_AI, ACTOR_HUMAN, ACTOR_SYSTEM)
+
+
+def now_iso_ms() -> str:
+    """毫秒级 ISO8601 (审计用; 秒级 now_iso 不匹配采集窗边界)。"""
+    return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
 def _pty_available() -> bool:
@@ -119,6 +133,7 @@ class SerialMuxServer:
         self.workspace = workspace
         self.clients: set[socket.socket] = set()
         self.roles: dict[socket.socket, str] = {}
+        self.sessions: dict[socket.socket, dict] = {}
         self.controller: socket.socket | None = None
         self.session_state = SESSION_OPEN
         self.closed_at: str | None = None
@@ -180,6 +195,7 @@ class SerialMuxServer:
                 with self.clients_lock:
                     self.clients.add(client)
                     self.roles.setdefault(client, ROLE_OBSERVER)
+                self._ensure_session(client)
                 threading.Thread(target=self._client_read_loop, args=(client,), daemon=True).start()
             except TimeoutError:
                 continue
@@ -276,7 +292,7 @@ class SerialMuxServer:
             self._remove_client(client)
 
     def _handle_handshake(self, client: socket.socket, line: bytes) -> None:
-        """解析 `\\x00LYNX1 {"role":...}` 握手; 缺省 observer。"""
+        """解析 `\\x00LYNX1 {"role":...,"actor":...}` 握手; 缺省 observer/system。"""
         raw = line[len(CONTROL_MAGIC):] if line.startswith(CONTROL_MAGIC) else line
         try:
             req = json.loads(raw.decode("utf-8", errors="replace") or "{}")
@@ -285,50 +301,139 @@ class SerialMuxServer:
         if not isinstance(req, dict):
             req = {}
         role = str(req.get("role") or ROLE_OBSERVER).strip().lower()
+        actor = str(req.get("actor") or ACTOR_SYSTEM).strip().lower()
+        if actor not in ACTORS:
+            self._send_event(client, {
+                "event": "hello_denied", "reason": "bad_actor",
+                "actor": actor, "allowed": list(ACTORS),
+                "state": self.session_state, "at": now_iso_ms()})
+            return
+        session = self._ensure_session(client)
+        session["actor"] = actor
         if role == ROLE_CONTROLLER:
             if self.controller is not None and self.controller is not client:
                 self.roles[client] = ROLE_OBSERVER
+                session["role"] = ROLE_OBSERVER
                 self._send_event(client, {
                     "event": "hello_denied", "reason": "controller_busy",
-                    "role": ROLE_OBSERVER, "state": self.session_state,
-                    "at": now_iso()})
+                    "role": ROLE_OBSERVER, "actor": actor,
+                    "session_id": session["session_id"],
+                    "state": self.session_state, "at": now_iso_ms()})
                 return
             self.controller = client
             self.roles[client] = ROLE_CONTROLLER
+            session["role"] = ROLE_CONTROLLER
         else:
             self.roles[client] = ROLE_OBSERVER
+            session["role"] = ROLE_OBSERVER
+        self._audit_session("session_hello", session)
         self._send_event(client, {
-            "event": "hello", "role": self.roles[client],
+            "event": "hello", "role": self.roles[client], "actor": actor,
+            "session_id": session["session_id"],
             "state": self.session_state, "tcp_port": self.tcp_port,
-            "at": now_iso()})
+            "at": now_iso_ms()})
 
     def _write_from_client(self, client: socket.socket, data: bytes) -> None:
-        """唯一写入口: 只读会话/非持锁写入都显式回帧, 不静默丢弃。"""
+        """唯一写入口: 每次尝试都落审计; 只读/非持锁写入显式回帧。"""
         if not data:
             return
+        session = self._ensure_session(client)
         if self.session_state != SESSION_OPEN:
+            self._audit_write(session, data, accepted=False,
+                              reason="session_read_only")
             self._send_event(client, {
                 "event": "write_rejected", "reason": "session_read_only",
+                "session_id": session["session_id"],
                 "state": self.session_state,
-                "at": self.closed_at or now_iso()})
+                "at": self.closed_at or now_iso_ms()})
             return
         role = self.roles.get(client, ROLE_OBSERVER)
         if role != ROLE_CONTROLLER:
+            self._audit_write(session, data, accepted=False,
+                              reason="not_controller")
             self._send_event(client, {
                 "event": "write_rejected", "reason": "not_controller",
-                "role": role, "state": self.session_state, "at": now_iso()})
+                "role": role, "session_id": session["session_id"],
+                "state": self.session_state, "at": now_iso_ms()})
             return
+        self._audit_write(session, data, accepted=True)
         with self.serial_lock:
             assert self.serial_port is not None
             self.serial_port.write(data)
             self.serial_port.flush()
+
+    # ── Phase 2: 会话与审计 ───────────────────────────────────────────────
+
+    def _ensure_session(self, client: socket.socket) -> dict:
+        """服务端分配独立 session_id; 首次见到的连接记 session_open。"""
+        with self.clients_lock:
+            session = self.sessions.get(client)
+            if session is None:
+                session = {
+                    "session_id": uuid.uuid4().hex[:12],
+                    "actor": ACTOR_SYSTEM,
+                    "role": ROLE_OBSERVER,
+                    "connected_at": now_iso_ms(),
+                }
+                self.sessions[client] = session
+                created = True
+            else:
+                created = False
+        if created:
+            self._audit_session("session_open", session)
+        return session
+
+    def _audit_path(self, name: str) -> Path:
+        if self.workspace:
+            return (Path(self.workspace) / ".workbench" / "logs"
+                    / "serial" / name)
+        return Path(tempfile.gettempdir()) / "serial_mux" / name
+
+    def _append_jsonl(self, name: str, record: dict) -> None:
+        try:
+            path = self._audit_path(name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+
+    def _audit_session(self, event: str, session: dict) -> None:
+        self._append_jsonl("session_audit.jsonl", {
+            "event": event, "ts": now_iso_ms(),
+            "epoch": round(time.time(), 3),
+            "session_id": session.get("session_id"),
+            "actor": session.get("actor", ACTOR_SYSTEM),
+            "role": session.get("role", ROLE_OBSERVER),
+            "real_port": self.config.get("port"),
+            "tcp_port": self.tcp_port,
+        })
+
+    def _audit_write(self, session: dict, data: bytes, *,
+                     accepted: bool, reason: str | None = None) -> None:
+        """所有向串口写入的字节载荷: session_id / actor / 时间戳 / 摘要。"""
+        record = {
+            "ts": now_iso_ms(),
+            "epoch": round(time.time(), 3),
+            "session_id": session.get("session_id"),
+            "actor": session.get("actor", ACTOR_SYSTEM),
+            "role": session.get("role", ROLE_OBSERVER),
+            "accepted": bool(accepted),
+            "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "real_port": self.config.get("port"),
+            "tcp_port": self.tcp_port,
+        }
+        if reason:
+            record["reason"] = reason
+        self._append_jsonl("write_audit.jsonl", record)
 
     def _enter_read_only(self, reason: BaseException) -> None:
         """物理串口断开 → 会话不可逆 READ_ONLY, 广播并落盘边界事件。"""
         if self.session_state == SESSION_READ_ONLY:
             return
         self.session_state = SESSION_READ_ONLY
-        self.closed_at = now_iso()
+        self.closed_at = now_iso_ms()
         event = {
             "event": "session_closed", "state": SESSION_READ_ONLY,
             "at": self.closed_at, "real_port": self.config.get("port"),
@@ -365,17 +470,7 @@ class SerialMuxServer:
 
     def _persist_event(self, event: dict) -> None:
         """边界事件 append 到 JSONL (工程内优先, 否则系统临时目录)。"""
-        try:
-            if self.workspace:
-                log = (Path(self.workspace) / ".workbench" / "logs"
-                       / "serial" / "mux_events.jsonl")
-            else:
-                log = Path(tempfile.gettempdir()) / "serial_mux" / "mux_events.jsonl"
-            log.parent.mkdir(parents=True, exist_ok=True)
-            with open(log, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(event, ensure_ascii=False) + "\n")
-        except Exception:
-            pass
+        self._append_jsonl("mux_events.jsonl", event)
 
     def _mark_state_closed(self) -> None:
         """把 state.json 的 serial_mux 会话标成 closed (有 workspace 才写)。"""
@@ -407,8 +502,11 @@ class SerialMuxServer:
         with self.clients_lock:
             self.clients.discard(client)
             self.roles.pop(client, None)
+            session = self.sessions.pop(client, None)
             if self.controller is client:
                 self.controller = None
+        if session is not None:
+            self._audit_session("session_close", session)
         try:
             client.close()
         except OSError:
@@ -445,6 +543,14 @@ def start_mux(port: str, baudrate: int | None, workspace: str | None, vserial_li
     """启动串口多路复用 (Phase 1: 无 socat → 原生 TCP 模式, 不再早退)。"""
     pty_mode = _pty_available()
     mode = "pty" if pty_mode else "tcp"
+    # Phase 2: 审计文件必须与采集端 (verify) 落在同一 workspace —— 未显式
+    # 指定时按 cwd 解析, 并显式传给 serve 子进程 (否则审计会落到临时目录)。
+    effective_workspace = workspace
+    if not effective_workspace:
+        try:
+            effective_workspace = str(workspace_root(None))
+        except Exception:
+            effective_workspace = None
 
     # 只读检查已运行的 mux (F-019: 后续可能清理保存, 用隔离加载防"损坏→覆写")
     existing = load_workspace_state_for_update(workspace).get(STATE_KEY)
@@ -509,8 +615,8 @@ def start_mux(port: str, baudrate: int | None, workspace: str | None, vserial_li
         "--mode",
         mode,
     ]
-    if workspace:
-        cmd1.extend(["--workspace", str(Path(workspace).resolve())])
+    if effective_workspace:
+        cmd1.extend(["--workspace", str(Path(effective_workspace).resolve())])
     # Layer 2 (仅 pty 模式): TCP client → 虚拟 PTY (供 minicom)
     cmd2 = (["socat", "-d", "-d", f"PTY,link={vserial_link},raw,echo=0",
              f"TCP:127.0.0.1:{tcp_port}"] if pty_mode else None)

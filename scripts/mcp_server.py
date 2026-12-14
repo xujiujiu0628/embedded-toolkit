@@ -39,6 +39,9 @@ SCRIPTS = os.path.join(TOOLKIT_ROOT, "scripts")
 # 子进程默认超时 (秒) — run_verify 的采集窗受 --timeout 参数约束另算
 _DEFAULT_TIMEOUT = 120
 
+# Phase 2: MCP 通道的串口 actor 固定为 ai — 参数层不接受任何外部传入。
+_MCP_ACTOR = "ai"
+
 
 class McpToolError(ValueError):
     """工具调用前置失败 (工程非法/参数越界) — 与子进程失败分开建模。"""
@@ -169,6 +172,17 @@ _TOOL_REGISTRY: dict = {
         "default_timeout": _DEFAULT_TIMEOUT,
         "params": {},
     },
+    "serial_status": {
+        "script": "serial_mux.py",
+        "description": ("查询 serial_mux 运行状态 (只读; MCP 通道 actor 固定 ai, "
+                        "不接受外部传入)。"),
+        "requires_project": True,
+        "project_flag": "--workspace",
+        "fixed_flags": ["status"],
+        "default_timeout": _DEFAULT_TIMEOUT,
+        "params": {},
+        "forced_actor": _MCP_ACTOR,
+    },
 }
 
 
@@ -207,6 +221,11 @@ def _validate_param(tool_name: str, p_name: str, p_spec: tuple, value) -> list:
     """单参数白名单校验, 返回该参数映射的 CLI 旗标片段 (空列表 = 无旗标)。
 
     未知参数在 _plan_tool_call 层拒绝 (不在 spec 里的键一律非法)。"""
+    # Phase 2: actor 是 MCP 通道的保留键 —— 固定 ai, 任何外部值都是越权。
+    if p_name == "actor":
+        raise McpToolError(
+            f"{tool_name}.actor 越权: MCP 通道固定 actor='{_MCP_ACTOR}', "
+            "不接受外部传入或伪造 (含 human)")
     schema_type, checker, flag, _desc = p_spec
     reason = None
     if schema_type == "integer":
@@ -267,12 +286,17 @@ def plan_tool_call(tool_name: str, arguments: dict | None) -> dict:
         raise McpToolError(
             f"未知工具: {tool_name!r}, 可用: {', '.join(sorted(_TOOL_REGISTRY))}")
     arguments = dict(arguments or {})
+    # Phase 2: 越权拦截必须在白名单之前 —— actor 是保留键, 一律拒绝。
+    if "actor" in arguments:
+        raise McpToolError(
+            f"{tool_name}.actor 越权: MCP 通道固定 actor='{_MCP_ACTOR}', "
+            "不接受外部传入或伪造 (含 human)")
     argv = [sys.executable, _script_path(tool)] + list(tool["fixed_flags"])
 
     cwd = None
     if tool.get("requires_project"):
         cwd = resolve_project(arguments.pop("project", ""))
-        argv.extend(["--project", cwd])
+        argv.extend([tool.get("project_flag", "--project"), cwd])
 
     unknown = set(arguments) - set(tool["params"])
     if unknown:
@@ -332,10 +356,13 @@ def run_planned_call(plan: dict) -> dict:
         # 指向"工具超时"而非通道污染, 极难归因。
         # (POSIX 上旧行为还可能让子进程抢到 tty 输入; 显式 DEVNULL 两侧同构。)
         stdin_payload = plan["stdin_text"]
+        # Phase 2: MCP 触发的所有串口动作强制 actor=ai (子进程继承该环境)。
+        child_env = dict(os.environ)
+        child_env["EMBEDDED_TOOLKIT_ACTOR"] = _MCP_ACTOR
         proc = subprocess.run(
             plan["argv"], capture_output=True, text=True,
             encoding="utf-8", errors="replace",
-            timeout=plan["timeout"], cwd=plan["cwd"],
+            timeout=plan["timeout"], cwd=plan["cwd"], env=child_env,
             input=stdin_payload if stdin_payload is not None else None,
             stdin=None if stdin_payload is not None else subprocess.DEVNULL)
     except subprocess.TimeoutExpired:

@@ -514,16 +514,32 @@ def open_serial_port(config: dict, use_mux: bool = True):
 
 
 CONTROL_MAGIC = b"\x00LYNX1 "
+MUX_ACTORS = ("ai", "human", "system")
 
 
-def claim_controller(ser, timeout: float = 1.5) -> dict:
-    """经 mux 控制帧申请独占写锁 (Phase 1)。
+def resolve_actor(default: str = "system") -> str:
+    """解析本次进程的串口 actor: 环境变量优先 (MCP 通道注入 ai)。"""
+    value = str(os.environ.get("EMBEDDED_TOOLKIT_ACTOR", "")).strip().lower()
+    if value in MUX_ACTORS:
+        return value
+    fallback = str(default or "system").strip().lower()
+    return fallback if fallback in MUX_ACTORS else "system"
+
+
+def hello_session(ser, actor: str = "system", role: str = "observer",
+                  timeout: float = 1.5) -> dict:
+    """mux 会话握手: 申请角色并取回服务端分配的 session_id (Phase 2)。
 
     仅在 `open_serial_port` 返回的 mux 连接上有意义 (调用方以
-    `ser._serial_skill_using_mux` 判断)。回执 `hello/controller` 即成功;
-    `hello_denied/controller_busy` 或不可解析回执返回 ok=False + 可读 code。
+    `ser._serial_skill_using_mux` 判断) —— 直连物理串口绝不能发控制帧。
     """
-    payload = CONTROL_MAGIC + b'{"role":"controller"}\n'
+    actor = str(actor or "system").strip().lower()
+    if actor not in MUX_ACTORS:
+        actor = "system"
+    role = "controller" if str(role).strip().lower() == "controller" else "observer"
+    payload = (CONTROL_MAGIC
+               + json.dumps({"role": role, "actor": actor}).encode("utf-8")
+               + b"\n")
     old_timeout = getattr(ser, "timeout", None)
     try:
         ser.write(payload)
@@ -554,11 +570,25 @@ def claim_controller(ser, timeout: float = 1.5) -> dict:
     if not isinstance(ack, dict):
         return {"ok": False, "code": "mux_handshake_failed",
                 "error": "控制帧回执非对象"}
-    if ack.get("event") == "hello" and ack.get("role") == "controller":
-        return {"ok": True, "ack": ack}
+    if ack.get("event") == "hello" and ack.get("role") == role:
+        for attr, value in (("_serial_skill_session_id", ack.get("session_id")),
+                            ("_serial_skill_actor", ack.get("actor", actor)),
+                            ("_serial_skill_role", ack.get("role", role))):
+            try:
+                setattr(ser, attr, value)
+            except Exception:
+                pass
+        return {"ok": True, "session_id": ack.get("session_id"),
+                "actor": ack.get("actor", actor), "role": ack.get("role", role),
+                "ack": ack}
     return {"ok": False,
             "code": ack.get("reason") or ack.get("event") or "controller_busy",
             "ack": ack}
+
+
+def claim_controller(ser, actor: str = "system", timeout: float = 1.5) -> dict:
+    """申请 mux controller 独占写锁 (Phase 1), 带 actor 审计身份 (Phase 2)。"""
+    return hello_session(ser, actor=actor, role="controller", timeout=timeout)
 
 
 # ── F-156 (P2-1): serial 族公共输出/骨架 — 五入口本地副本收编 ─────────────

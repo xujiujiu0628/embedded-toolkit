@@ -1192,7 +1192,24 @@ def _run_capture_step(args, config, result, lease, sim_mode, cap_backend,
         append_audit_entry(WORKSPACE, args.task_origin, "capture", "ok",
                            " ".join(sys.argv))
 
+    _propagate_capture_metadata(result)
     return captured_text, captured_lines, capture_timeout
+
+
+def _propagate_capture_metadata(result: dict) -> dict:
+    """Phase 2: 把采集段的人工介入标记提升到最终结果元数据。
+
+    `steps.capture` 由 esp_runtime 在 mux 采集窗内检出 human 写入时置位;
+    这里提升到顶层, 让 release/审计/消费方无需下钻即可看到
+    "本次证据混入了人工触发输出"。
+    """
+    cap = (result.get("steps") or {}).get("capture") or {}
+    if "human_intervention" in cap:
+        result["human_intervention"] = bool(cap["human_intervention"])
+        sid = cap.get("human_session_id")
+        if sid:
+            result["human_session_id"] = sid
+    return result
 
 
 def _run_judgement(args, config, result, captured_text, captured_lines,

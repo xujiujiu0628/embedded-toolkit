@@ -8,6 +8,7 @@
   (PowerShell 会话内 source 后顺序执行, 逐命令 $LASTEXITCODE 门闩传播退出码)。
 """
 import glob
+import json
 import os
 import re
 import subprocess
@@ -20,7 +21,11 @@ from runtime_common import (  # noqa: E402  (F-190/H-1: last_build 经共享层�
     workspace_root,
 )
 from serial_port import resolve_port  # noqa: E402  (F-235: 端口发现)
-from serial_runtime import get_matching_mux_info  # noqa: E402  (Phase 1: 复用活跃 mux)
+from serial_runtime import (  # noqa: E402  (Phase 1/2: mux 复用与角色会话)
+    get_matching_mux_info,
+    hello_session,
+    resolve_actor,
+)
 from wb_common import load_machine, sha256_file_or_none
 
 _PANIC_MARKERS = ("Guru Meditation", "Backtrace:", "abort() was called",
@@ -223,6 +228,41 @@ def step_flash_esptool(flash_cfg: dict, workspace: str | None = None,
             "stderr": out[-500:]}
 
 
+def _human_writes_in_window(workspace: str, start_epoch: float,
+                            end_epoch: float) -> list[dict]:
+    """采集窗内 human actor 的已接受写入 (读 serial_mux 的 write_audit.jsonl)。
+
+    Phase 2: 人工触发的串口输出不得静默混入自动验证证据 —— 只要窗内有
+    human 写入, 采集结果必须带 human_intervention 标记。
+    """
+    path = os.path.join(workspace, ".workbench", "logs", "serial",
+                        "write_audit.jsonl")
+    hits: list[dict] = []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                if rec.get("actor") != "human" or not rec.get("accepted"):
+                    continue
+                try:
+                    epoch = float(rec.get("epoch"))
+                except (TypeError, ValueError):
+                    continue
+                if start_epoch <= epoch <= end_epoch:
+                    hits.append(rec)
+    except OSError:
+        return []
+    return hits
+
+
 def step_capture_uart(timeout_s: int, cap_cfg: dict,
                       workspace: str | None = None,
                       *, idf_cfg: dict | None = None,
@@ -404,11 +444,18 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
 
     if mux_info:
         # Phase 1: 受控采集客户端接入 mux 广播 (只读 observer), 不碰物理口。
+        # Phase 2: 建立 ai/system 会话; 采集窗内若有 human 写入则标记介入。
         url = f"socket://127.0.0.1:{mux_info['tcp_port']}"
         t0 = time.time()
+        window_start = t0
+        capture_session_id = None
         try:
             ser = serial.serial_for_url(url)
             ser.timeout = 0.5
+            hello = hello_session(ser, actor=resolve_actor("system"),
+                                  role="observer")
+            if hello.get("ok"):
+                capture_session_id = hello.get("session_id")
             _release_lines(ser)
             try:
                 _read(ser, t0)
@@ -419,8 +466,10 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
                     pass
         except serial.SerialException as e:
             return _partial_error(e)
+        window_end = time.time()
+        human_hits = _human_writes_in_window(ws, window_start, window_end)
         text = "\n".join(lines)
-        return {
+        out = {
             "status": "ok", "method": "uart", "port": port,
             "timeout_sec": timeout_s,
             "lines": len([ln for ln in lines if ln.strip()]),
@@ -430,7 +479,15 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
             "mux": True,
             "mux_tcp_port": mux_info["tcp_port"],
             "reset": "skipped_mux",
+            "capture_session_id": capture_session_id,
+            "capture_window": {"start_epoch": round(window_start, 3),
+                               "end_epoch": round(window_end, 3)},
+            "human_intervention": bool(human_hits),
+            "human_write_count": len(human_hits),
         }
+        if human_hits:
+            out["human_session_id"] = human_hits[0].get("session_id")
+        return out
 
     if open_first:
         # F-235: 先开口再复位 —— CDC 类适配器 (WCH-Link) 在 Windows 上

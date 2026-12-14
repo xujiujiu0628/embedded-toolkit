@@ -877,6 +877,20 @@ class RunGatesTests(unittest.TestCase):
         ok, _, _ = self._run(gate1_res=self._ok_gate1())
         self.assertTrue(ok)
 
+    def test_human_intervention_blocks_release(self):
+        # Phase 2/F-283: 采集窗内人工串口写入 = 非纯净自动化证据, G2 硬拦。
+        ok, msg, _ = self._run(gate1_res=self._ok_gate1(
+            human_intervention=True, human_session_id="hum456"))
+        self.assertFalse(ok)
+        self.assertIn("人工", msg)
+        self.assertIn("hum456", msg)
+
+    def test_no_human_intervention_passes(self):
+        ok, _, _ = self._run(gate1_res=self._ok_gate1(human_intervention=False))
+        self.assertTrue(ok)
+        ok, _, _ = self._run(gate1_res=self._ok_gate1())
+        self.assertTrue(ok)
+
     def test_all_green_with_waivers(self):
         ok, msg, ctx = self._run(
             gate1_res=self._ok_gate1(

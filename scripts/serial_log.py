@@ -19,11 +19,24 @@ if str(_SCRIPTS_DIR) not in _sys.path:
 
 from serial_runtime import (
     connect_serial,  # F-156 (P2-1): 公共骨架 ②
+    hello_session,  # Phase 2: 取服务端分配的 session_id
     output_json,  # F-156: 规范版收编 (字节不变)
+    resolve_actor,  # Phase 2: ai/human/system 身份
     resolve_serial_config,  # F-156 (P2-1): 公共骨架 ①
     update_state_entry,
 )
 from wb_common import force_utf8_streams  # F-268: 统一 UTF-8 出口 (F-157 收编版)
+
+
+def write_session_meta(output_path, meta):
+    """日志旁车: 本会话的 session_id / actor / 端口 (Phase 2 独立审计)。"""
+    try:
+        path = str(output_path) + ".meta.json"
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, ensure_ascii=False, indent=2)
+        return path
+    except Exception:
+        return None
 
 
 def error_exit(code, message, use_json):
@@ -73,6 +86,24 @@ def main():
         cfg, args,
         mux_warn="[mux] 已通过多路复用连接，请避免在 minicom 中同时写入以免串口数据冲突",
         fail=lambda code, message: error_exit(code, message, args.json))
+
+    # Phase 2: 经 mux 时建立 observer 会话并落旁车审计 (直连串口不发控制帧)。
+    session = {"session_id": None, "actor": resolve_actor("human")}
+    if getattr(ser, "_serial_skill_using_mux", False):
+        hello = hello_session(ser, actor=session["actor"], role="observer")
+        if hello.get("ok"):
+            session["session_id"] = hello.get("session_id")
+            session["actor"] = hello.get("actor", session["actor"])
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+    write_session_meta(args.output, {
+        "session_id": session["session_id"],
+        "actor": session["actor"],
+        "role": "observer",
+        "port": cfg["port"],
+        "baudrate": cfg["baudrate"],
+        "format": args.format,
+        "started_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+    })
 
     line_count = 0
     byte_count = 0

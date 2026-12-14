@@ -43,11 +43,12 @@ class RegistryIntegrityTests(unittest.TestCase):
                             f"工具 {name} 映射的脚本不存在: {path}")
 
     def test_workorder_six_tools_registered(self):
-        # 工单 A-3 点名六工具, 注册表少一个即红
+        # 工单 A-3 点名六工具, 注册表少一个即红; Phase 2 增 serial_status
+        # (只读状态查询, actor 固定 ai) —— 七件套双向钉死。
         self.assertEqual(
             set(mcp_server._TOOL_REGISTRY),
             {"run_verify", "lint_expectations", "gen_peripheral",
-             "rm_lookup", "diagnose_hardfault", "doctor"})
+             "rm_lookup", "diagnose_hardfault", "doctor", "serial_status"})
 
     def test_schema_generated_from_registry(self):
         schema = mcp_server.tool_input_schema("run_verify")
