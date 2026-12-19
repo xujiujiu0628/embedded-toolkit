@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -120,6 +121,91 @@ class SerialLogCliTests(unittest.TestCase):
 
         rc, _, _ = _run(["--port", "COMX"], None, self.tmp.name, fail=_fail)
         self.assertEqual(rc, 1)
+
+    def test_connect_failure_json_output(self):
+        def _fail(*_a, **_k):
+            serial_log.error_exit("open_failed", "boom", True)
+
+        out_path = os.path.join(self.tmp.name, "x.log")
+        rc, out, _ = _run(["--port", "COMX", "--output", out_path, "--json"],
+                          None, self.tmp.name, fail=_fail)
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out)["error"]["code"], "open_failed")
+
+    def test_write_session_meta_returns_none_on_error(self):
+        missing = os.path.join(self.tmp.name, "no-such-dir", "out.log")
+        self.assertIsNone(serial_log.write_session_meta(missing, {"a": 1}))
+
+    def test_mux_hello_records_session_meta(self):
+        class _MuxSerial(_FakeSerial):
+            _serial_skill_using_mux = True
+
+        out_path = os.path.join(self.tmp.name, "mux.log")
+        with mock.patch.object(
+                serial_log, "hello_session",
+                return_value={"ok": True, "session_id": "s9",
+                              "actor": "human"}) as hs:
+            rc, _, _ = _run(
+                ["--port", "COMX", "--output", out_path, "--format", "text",
+                 "--duration", "0.1"], _MuxSerial([]), self.tmp.name)
+        self.assertIsNone(rc)
+        hs.assert_called_once()
+        with open(out_path + ".meta.json", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        self.assertEqual(meta["session_id"], "s9")
+
+    def test_invalid_codec_falls_back_to_hex(self):
+        cfg = dict(_cfg(self.tmp.name), encoding="no-such-codec")
+        out_path = os.path.join(self.tmp.name, "hex.log")
+        old = sys.argv
+        sys.argv = ["serial_log.py", "--port", "COMX", "--output", out_path,
+                    "--format", "text", "--duration", "0.1"]
+        try:
+            with mock.patch.object(serial_log, "resolve_serial_config",
+                                   return_value=cfg), \
+                 mock.patch.object(serial_log, "connect_serial",
+                                   return_value=_FakeSerial([b"AB\n"])), \
+                 mock.patch.object(serial_log, "update_state_entry"):
+                serial_log.main()
+        finally:
+            sys.argv = old
+        with open(out_path, encoding="utf-8") as fh:
+            self.assertIn("4142", fh.read())
+
+    def test_sigint_handler_stops_loop(self):
+        handlers = {}
+        fake_signal = types.SimpleNamespace(
+            SIGINT=2, SIGTERM=15,
+            signal=lambda sig, fn: handlers.__setitem__(sig, fn))
+
+        class _SignalSerial(_FakeSerial):
+            def readline(self):
+                handlers[2](None, None)
+                return b""
+
+        out_path = os.path.join(self.tmp.name, "sig.log")
+        old = sys.argv
+        sys.argv = ["serial_log.py", "--port", "COMX", "--output", out_path,
+                    "--format", "text", "--duration", "30"]
+        try:
+            with mock.patch.object(serial_log, "signal", fake_signal), \
+                 mock.patch.object(serial_log, "resolve_serial_config",
+                                   return_value=_cfg(self.tmp.name)), \
+                 mock.patch.object(serial_log, "connect_serial",
+                                   return_value=_SignalSerial([])), \
+                 mock.patch.object(serial_log, "update_state_entry"):
+                serial_log.main()
+        finally:
+            sys.argv = old
+        self.assertIn(2, handlers)
+        self.assertTrue(os.path.isfile(out_path))
+
+    def test_write_error_exits_one(self):
+        rc, out, _ = _run(
+            ["--port", "COMX", "--output", self.tmp.name, "--format", "text",
+             "--duration", "0.1", "--json"], _FakeSerial([]), self.tmp.name)
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out)["error"]["code"], "write_error")
 
 
 if __name__ == "__main__":

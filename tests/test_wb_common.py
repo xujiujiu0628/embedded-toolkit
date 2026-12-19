@@ -76,5 +76,27 @@ class Sha256OrNoneTests(unittest.TestCase):
             os.remove(p)
 
 
+class LoadJsonObjectTests(unittest.TestCase):
+    def test_stdin_dash(self):
+        import io
+        old = sys.stdin
+        sys.stdin = io.StringIO('{"a": 1}')
+        try:
+            self.assertEqual(wb_common.load_json_object("-"), {"a": 1})
+        finally:
+            sys.stdin = old
+
+    def test_non_object_raises_value_error(self):
+        fd, p = tempfile.mkstemp(suffix=".json")
+        os.close(fd)
+        try:
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("[1, 2]")
+            with self.assertRaises(ValueError):
+                wb_common.load_json_object(p)
+        finally:
+            os.remove(p)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,8 +17,10 @@ r"""F-239: serial_runtime 的配置解析 / 连接骨架 / mux 探测补测。
 
 
 import io
+import json
 import os
 import sys
+import tempfile
 import types
 import unittest
 from contextlib import redirect_stderr
@@ -404,6 +406,230 @@ class OpenSerialPortTests(unittest.TestCase):
             restore()
         self.assertEqual(captured["parity"], "O")
         self.assertEqual(captured["port"], "COM3")
+
+
+# ── F-282/F-283 补测: state 源 / 探活 / actor / mux 会话握手 ──────────────
+
+class ResolveParamStateTests(unittest.TestCase):
+    def test_state_source_default_and_none(self):
+        value, src = serial_runtime.resolve_param(
+            "port", state={"port": "COM9"}, state_keys=["port"])
+        self.assertEqual((value, src), ("COM9", "state:port"))
+        value, src = serial_runtime.resolve_param("port", default="COM1")
+        self.assertEqual((value, src), ("COM1", "default"))
+        self.assertEqual(serial_runtime.resolve_param("port"), (None, ""))
+
+
+class ScanPortsChipMapErrorTests(unittest.TestCase):
+    def test_bad_chip_map_is_ignored(self):
+        tmp = tempfile.mkdtemp(prefix="p3_scan_")
+        os.makedirs(os.path.join(tmp, "data"))
+        with open(os.path.join(tmp, "data", "common_devices.json"),
+                  "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        restore = _inject_serial([_Port()])
+        old_skill = serial_runtime.SKILL_DIR
+        serial_runtime.SKILL_DIR = tmp
+        try:
+            ports, err = serial_runtime.scan_serial_ports()
+        finally:
+            serial_runtime.SKILL_DIR = old_skill
+            restore()
+        self.assertIsNone(err)
+        self.assertEqual(len(ports), 1)
+        self.assertEqual(ports[0]["port"], "COM3")
+
+
+class PidAliveTests(unittest.TestCase):
+    def test_bad_and_nonpositive_pid(self):
+        self.assertFalse(serial_runtime._pid_alive("abc"))
+        self.assertFalse(serial_runtime._pid_alive(None))
+        self.assertFalse(serial_runtime._pid_alive(0))
+
+    def test_current_process_is_alive(self):
+        self.assertTrue(serial_runtime._pid_alive(os.getpid()))
+
+    def test_posix_kill_paths(self):
+        old = serial_runtime.os
+
+        def _missing(_pid, _sig):
+            raise ProcessLookupError()
+
+        def _present(_pid, _sig):
+            return None
+
+        try:
+            serial_runtime.os = SimpleNamespace(name="posix", kill=_missing)
+            self.assertFalse(serial_runtime._pid_alive(12345))
+            serial_runtime.os = SimpleNamespace(name="posix", kill=_present)
+            self.assertTrue(serial_runtime._pid_alive(12345))
+        finally:
+            serial_runtime.os = old
+
+
+class MuxAliveEdgeTests(unittest.TestCase):
+    def test_missing_pid_is_dead(self):
+        old = serial_runtime.os
+        serial_runtime.os = SimpleNamespace(name="posix")
+        try:
+            self.assertFalse(serial_runtime.is_mux_alive(
+                {"pty_pid": 0, "tcp_pid": 0}))
+        finally:
+            serial_runtime.os = old
+
+    def test_normalize_serial_port_relative(self):
+        old = serial_runtime.os
+        serial_runtime.os = SimpleNamespace(name="posix", path=os.path)
+        try:
+            self.assertEqual(
+                serial_runtime._normalize_serial_port("relative-port"),
+                "relative-port")
+        finally:
+            serial_runtime.os = old
+
+
+class ResolveActorTests(unittest.TestCase):
+    def test_env_actor_wins_and_invalid_falls_back(self):
+        with mock.patch.dict(os.environ,
+                             {"EMBEDDED_TOOLKIT_ACTOR": "ai"}):
+            self.assertEqual(serial_runtime.resolve_actor("human"), "ai")
+        with mock.patch.dict(os.environ,
+                             {"EMBEDDED_TOOLKIT_ACTOR": "root"}):
+            self.assertEqual(serial_runtime.resolve_actor("bogus"), "system")
+        with mock.patch.dict(os.environ, {}):
+            os.environ.pop("EMBEDDED_TOOLKIT_ACTOR", None)
+            self.assertEqual(serial_runtime.resolve_actor("human"), "human")
+
+
+class _HandshakeSerial:
+    def __init__(self, reply=b""):
+        self.reply = reply
+        self.written = []
+        self.timeout = 1.0
+        self.flushed = 0
+
+    def write(self, data):
+        self.written.append(bytes(data))
+
+    def flush(self):
+        self.flushed += 1
+
+    def readline(self):
+        return self.reply
+
+
+def _hello_frame(**fields):
+    return (serial_runtime.CONTROL_MAGIC
+            + json.dumps(fields).encode("utf-8") + b"\n")
+
+
+class HelloSessionTests(unittest.TestCase):
+    def test_claim_controller_ok_sets_attrs(self):
+        ser = _HandshakeSerial(_hello_frame(
+            event="hello", role="controller", actor="ai", session_id="s1"))
+        out = serial_runtime.claim_controller(ser, actor="ai")
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["session_id"], "s1")
+        self.assertEqual(ser._serial_skill_session_id, "s1")
+        self.assertEqual(ser._serial_skill_actor, "ai")
+        self.assertEqual(ser._serial_skill_role, "controller")
+        self.assertEqual(ser.timeout, 1.0)
+        self.assertEqual(ser.flushed, 1)
+
+    def test_text_reply_accepted(self):
+        ack = serial_runtime.CONTROL_MAGIC.decode() + json.dumps(
+            {"event": "hello", "role": "observer", "actor": "human",
+             "session_id": "s2"})
+        ser = _HandshakeSerial(ack)          # str 回执
+        out = serial_runtime.hello_session(ser, actor="human",
+                                           role="observer")
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["session_id"], "s2")
+
+    def test_unparseable_ack(self):
+        out = serial_runtime.hello_session(_HandshakeSerial(b"not json"))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["code"], "mux_handshake_failed")
+        self.assertIn("不可解析", out["error"])
+
+    def test_non_object_ack(self):
+        out = serial_runtime.hello_session(_HandshakeSerial(b"[1,2]"))
+        self.assertFalse(out["ok"])
+        self.assertIn("非对象", out["error"])
+
+    def test_denied_ack_returns_reason(self):
+        ser = _HandshakeSerial(_hello_frame(
+            event="hello_denied", reason="controller_busy"))
+        out = serial_runtime.hello_session(ser, role="controller")
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["code"], "controller_busy")
+
+    def test_invalid_actor_falls_back_to_system(self):
+        ser = _HandshakeSerial(_hello_frame(
+            event="hello", role="observer", actor="system",
+            session_id="s5"))
+        out = serial_runtime.hello_session(ser, actor="root")
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["actor"], "system")
+        self.assertIn(b'"actor": "system"', ser.written[0])
+
+    def test_write_error_returns_handshake_failed(self):
+        class _Boom:
+            timeout = 1.0
+
+            def write(self, _d):
+                raise OSError("gone")
+
+            def flush(self):
+                pass
+
+            def readline(self):
+                return b""
+
+        out = serial_runtime.hello_session(_Boom())
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["code"], "mux_handshake_failed")
+
+    def test_readonly_serial_still_handshakes_and_bad_restore_ignored(self):
+        class _Slots:
+            __slots__ = ("timeout",)
+
+            def __init__(self):
+                self.timeout = 1.0
+
+            def write(self, _d):
+                pass
+
+            def flush(self):
+                pass
+
+            def readline(self):
+                return _hello_frame(event="hello", role="observer",
+                                    actor="system", session_id="s3")
+
+        out = serial_runtime.hello_session(_Slots())
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["session_id"], "s3")
+
+        class _BadRestore(_Slots):
+            __slots__ = ("_set_count",)
+
+            def __init__(self):
+                self._set_count = 0
+
+            @property
+            def timeout(self):
+                return 1.0
+
+            @timeout.setter
+            def timeout(self, _value):
+                self._set_count += 1
+                if self._set_count > 1:
+                    raise OSError("cannot restore")
+
+        out = serial_runtime.hello_session(_BadRestore())
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["session_id"], "s3")
 
 
 if __name__ == "__main__":

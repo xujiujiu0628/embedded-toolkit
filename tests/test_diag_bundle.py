@@ -8,11 +8,13 @@ r"""Phase 3 doctor --bundle 脱敏诊断包回归钉。
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "scripts"))
@@ -38,6 +40,9 @@ class RedactionTests(unittest.TestCase):
         self.assertEqual(out["api_token"], "<redacted>")
         self.assertEqual(out["nested"]["password"], "<redacted>")
         self.assertEqual(out["safe"], "keep")
+
+    def test_redact_text_passes_non_string_through(self):
+        self.assertEqual(diag_bundle.redact_text(123), 123)
 
 
 class BundleTests(unittest.TestCase):
@@ -126,6 +131,56 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(env["MY_API_TOKEN"], "<redacted>")
         self.assertNotIn(HOME, json.dumps(env))
         self.assertNotIn("topsecret", files["env.json"])
+
+    def test_serial_summary_without_workspace(self):
+        self.assertEqual(diag_bundle._serial_summary(None),
+                         {"mux": None, "audit": None})
+
+    def test_serial_summary_skips_bad_audit_lines(self):
+        ws = tempfile.mkdtemp(prefix="p3_bundle_bad_")
+        logs = os.path.join(ws, ".workbench", "logs", "serial")
+        os.makedirs(logs)
+        with open(os.path.join(logs, "write_audit.jsonl"), "w",
+                  encoding="utf-8") as fh:
+            fh.write("\n")
+            fh.write("{not json\n")
+            fh.write(json.dumps([1, 2]) + "\n")
+            fh.write(json.dumps({"actor": "human", "accepted": False,
+                                 "session_id": "h1"}) + "\n")
+            fh.write(json.dumps({"actor": "ai", "accepted": True}) + "\n")
+        summary = diag_bundle._serial_summary(ws)
+        self.assertEqual(summary["audit"]["rejected"], 1)
+        self.assertEqual(summary["audit"]["ai_writes"], 1)
+        self.assertEqual(summary["audit"]["human_writes"], 0)
+        self.assertEqual(summary["audit"]["sessions"], ["h1"])
+
+    def test_board_error_and_missing_machine_are_tolerated(self):
+        ws = self._workspace(with_failure=False)
+        out_zip = os.path.join(tempfile.mkdtemp(prefix="p3_bundle_out4_"),
+                               "bundle.zip")
+        missing = os.path.join(tempfile.mkdtemp(prefix="p3_bundle_miss_"),
+                               "nope.json")
+        with mock.patch.object(diag_bundle, "board_from_workspace",
+                               side_effect=RuntimeError("bad board")):
+            diag_bundle.build_bundle({"tool": "doctor"}, workspace=ws,
+                                     output_path=out_zip,
+                                     machine_path=missing)
+        files = self._read_zip(out_zip)
+        self.assertIsNone(json.loads(files["board.json"]))
+        machine = json.loads(files["machine.json"])
+        self.assertTrue(machine["_missing"])
+        self.assertTrue(machine["path"].endswith("nope.json"))
+
+    def test_default_output_path_under_home(self):
+        ws = self._workspace(with_failure=False)
+        fake_home = tempfile.mkdtemp(prefix="p3_bundle_home_")
+        self.addCleanup(shutil.rmtree, fake_home, True)
+        with mock.patch.dict(os.environ,
+                             {"HOME": fake_home, "USERPROFILE": fake_home}):
+            out = diag_bundle.build_bundle({"tool": "doctor"}, workspace=ws,
+                                           machine_path=self._machine())
+        self.assertTrue(os.path.isfile(out["path"]))
+        self.assertIn("diagnostic-bundles", out["path"])
 
 
 class DoctorBundleWiringTests(unittest.TestCase):

@@ -347,5 +347,297 @@ class FailureHintTests(unittest.TestCase):
         self.assertIn("Semihosting", hint)
 
 
+# ── F-282/F-283 补测: 握手分片 / 只读边界 / 状态输出 ─────────────────────
+
+class _ChunkClient:
+    """按片返回 recv 结果的假客户端。"""
+
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+        self.sent = []
+        self.closed = False
+
+    def recv(self, _n):
+        if not self.chunks:
+            return b""
+        item = self.chunks.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    def sendall(self, data):
+        self.sent.append(bytes(data))
+
+    def close(self):
+        self.closed = True
+
+    def text(self):
+        return b"".join(self.sent).decode("utf-8", errors="replace")
+
+
+class WaitForTcpServerTests(unittest.TestCase):
+    def test_dead_process_returns_false(self):
+        proc = _Proc(poll_rc=1)
+        self.assertFalse(
+            serial_mux.wait_for_tcp_server(20001, proc, timeout=0.2))
+
+    def test_timeout_falls_back_to_poll(self):
+        proc = _Proc(poll_rc=None)
+
+        def _refused(*_a, **_k):
+            raise OSError("refused")
+
+        with mock.patch.object(
+                serial_mux, "socket",
+                types.SimpleNamespace(create_connection=_refused)):
+            self.assertTrue(
+                serial_mux.wait_for_tcp_server(20001, proc, timeout=0.05))
+
+
+class ClientReadLoopTests(unittest.TestCase):
+    def _server(self, ws=None):
+        server = serial_mux.SerialMuxServer(_cfg(), tcp_port=20001,
+                                            workspace=ws)
+        server.serial_port = _FakeSerial()
+        return server
+
+    def test_plain_bytes_after_handshake_are_written(self):
+        server = self._server()
+        client = _ChunkClient([
+            serial_mux.CONTROL_MAGIC + b'{"role":"controller"}\n',
+            b"payload",
+            b"",
+        ])
+        server._client_read_loop(client)
+        self.assertEqual(server.serial_port.written, [b"payload"])
+        self.assertIn("hello", client.text())
+
+    def test_non_magic_prefix_is_treated_as_data(self):
+        server = self._server()
+        client = _ChunkClient([b"\x00BAD", b""])
+        server._client_read_loop(client)
+        self.assertIn("write_rejected", client.text())
+
+    def test_partial_magic_prefix_waits_for_more(self):
+        server = self._server()
+        client = _ChunkClient([
+            b"\x00LYN",
+            b"X1 " + b'{"role":"controller"}\n',
+            b"",
+        ])
+        server._client_read_loop(client)
+        self.assertIn("hello", client.text())
+
+    def test_oversized_control_line_treated_as_data(self):
+        server = self._server()
+        client = _ChunkClient([serial_mux.CONTROL_MAGIC + b"x" * 9000, b""])
+        server._client_read_loop(client)
+        self.assertIn("write_rejected", client.text())
+
+    def test_handshake_with_trailing_data_writes_rest(self):
+        server = self._server()
+        client = _ChunkClient([
+            serial_mux.CONTROL_MAGIC + b'{"role":"controller"}\nrest',
+            b"",
+        ])
+        server._client_read_loop(client)
+        self.assertEqual(server.serial_port.written, [b"rest"])
+
+    def test_recv_oserror_removes_client(self):
+        server = self._server()
+        client = _ChunkClient([OSError("closed")])
+        server._client_read_loop(client)
+        self.assertNotIn(client, server.clients)
+
+    def test_recv_timeout_continues_then_eof_ends(self):
+        server = self._server()
+        client = _ChunkClient([TimeoutError("tick"), b""])
+        server._client_read_loop(client)
+        self.assertNotIn(client, server.clients)
+
+    def test_send_event_oserror_removes_client(self):
+        server = self._server()
+        client = _FakeClient()
+
+        def _boom(_data):
+            raise OSError("gone")
+
+        client.sendall = _boom
+        server.clients = {client}
+        server._send_event(client, {"event": "x"})
+        self.assertNotIn(client, server.clients)
+
+    def test_read_loop_snapshot_write_failure_is_swallowed(self):
+        server = self._server()
+
+        class _Boom:
+            in_waiting = 0
+
+            def read(self, _n):
+                raise RuntimeError("boom")
+
+        server.serial_port = _Boom()
+        not_a_dir = os.path.join(tempfile.mkdtemp(prefix="p1_nd_"), "file")
+        open(not_a_dir, "w").close()
+        with mock.patch.object(
+                serial_mux, "tempfile",
+                types.SimpleNamespace(gettempdir=lambda: not_a_dir)), \
+             mock.patch.object(serial_mux, "os", types.SimpleNamespace(
+                 _exit=mock.Mock(side_effect=SystemExit(1)),
+                 path=types.SimpleNamespace(exists=os.path.exists,
+                                            islink=os.path.islink),
+                 kill=os.kill, unlink=os.unlink)):
+            with self.assertRaises(SystemExit):
+                server._serial_read_loop()
+        self.assertEqual(server.session_state, serial_mux.SESSION_READ_ONLY)
+
+
+class HandshakeAndStateExtraTests(unittest.TestCase):
+    def _server(self, ws=None):
+        server = serial_mux.SerialMuxServer(_cfg(), tcp_port=20001,
+                                            workspace=ws)
+        server.serial_port = _FakeSerial()
+        return server
+
+    def test_invalid_json_defaults_to_observer(self):
+        server = self._server()
+        client = _FakeClient()
+        server._handle_handshake(client, serial_mux.CONTROL_MAGIC + b"{bad")
+        self.assertIn("hello", client.text())
+        self.assertEqual(server.roles[client], serial_mux.ROLE_OBSERVER)
+
+    def test_non_object_json_defaults_to_observer(self):
+        server = self._server()
+        client = _FakeClient()
+        server._handle_handshake(client, serial_mux.CONTROL_MAGIC + b"[1,2]")
+        self.assertIn("hello", client.text())
+        self.assertEqual(server.roles[client], serial_mux.ROLE_OBSERVER)
+
+    def test_empty_write_is_noop(self):
+        server = self._server()
+        client = _FakeClient()
+        server._write_from_client(client, b"")
+        self.assertEqual(server.serial_port.written, [])
+
+    def test_append_jsonl_swallows_errors(self):
+        server = self._server()
+        with mock.patch.object(server, "_audit_path",
+                               side_effect=OSError("nope")):
+            server._append_jsonl("x.jsonl", {"a": 1})
+
+    def test_enter_read_only_is_idempotent(self):
+        server = self._server()
+        server._enter_read_only(RuntimeError("a"))
+        first = server.closed_at
+        server._enter_read_only(RuntimeError("b"))
+        self.assertEqual(server.closed_at, first)
+
+    def test_broadcast_event_unserializable_is_ignored(self):
+        server = self._server()
+        server._broadcast_event({"bad": object()})
+
+    def test_broadcast_event_drops_dead_client(self):
+        server = self._server()
+        good, dead = _FakeClient(), _FakeClient()
+
+        def _boom(_data):
+            raise OSError("gone")
+
+        dead.sendall = _boom
+        server.clients = {good, dead}
+        server._broadcast_event({"event": "x"})
+        self.assertIn("x", good.text())
+        self.assertNotIn(dead, server.clients)
+
+    def test_on_signal_sets_stop_event(self):
+        server = self._server()
+        server._on_signal(None, None)
+        self.assertTrue(server.stop_event.is_set())
+
+    def test_mark_state_closed_updates_state_entry(self):
+        server = self._server(ws=tempfile.mkdtemp(prefix="p1_closed_"))
+        server.closed_at = "2026-12-19T00:00:00"
+        captured = {}
+
+        def fake_mutate(_ws, mutate):
+            state = {serial_mux.STATE_KEY: {"state": "open"}}
+            mutate(state)
+            captured.update(state[serial_mux.STATE_KEY])
+
+        with mock.patch.object(serial_mux, "_mutate_mux_state",
+                               side_effect=fake_mutate):
+            server._mark_state_closed()
+        self.assertEqual(captured["state"], "closed")
+        self.assertEqual(captured["closed_at"], "2026-12-19T00:00:00")
+
+    def test_mark_state_closed_swallows_errors(self):
+        server = self._server(ws=tempfile.mkdtemp(prefix="p1_closed_err_"))
+        with mock.patch.object(serial_mux, "_mutate_mux_state",
+                               side_effect=OSError("x")):
+            server._mark_state_closed()
+
+    def test_status_mux_tcp_summary(self):
+        info = {"mode": "tcp", "state": "open", "real_port": "COM3",
+                "tcp_port": 20001, "tcp_pid": 123}
+        with mock.patch.object(serial_mux, "load_workspace_state_for_update",
+                               return_value={serial_mux.STATE_KEY: info}), \
+             mock.patch.object(serial_mux, "is_mux_alive",
+                               return_value=True):
+            result = serial_mux.status_mux()
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("原生 TCP", result["summary"])
+        self.assertEqual(result["details"]["mode"], "tcp")
+
+    def test_run_mux_server_delegates_to_server_run(self):
+        fake = mock.Mock()
+        fake.run.return_value = 7
+        with mock.patch.object(serial_mux, "SerialMuxServer",
+                               return_value=fake):
+            self.assertEqual(serial_mux.run_mux_server(_cfg(), 20001), 7)
+        fake.run.assert_called_once()
+
+
+class NativeStartExtraTests(unittest.TestCase):
+    def test_workspace_root_error_falls_back_and_store_runs(self):
+        records = {"procs": [], "state": []}
+
+        def _popen(cmd, **_kw):
+            proc = _Proc()
+            records["procs"].append((cmd, proc))
+            return proc
+
+        def _mutate(ws, mutate):
+            state = {}
+            mutate(state)
+            records["state"].append((ws, state))
+
+        with mock.patch.object(serial_mux, "_pty_available",
+                               return_value=False), \
+             mock.patch.object(
+                 serial_mux, "subprocess",
+                 types.SimpleNamespace(Popen=_popen, DEVNULL=object(),
+                                       TimeoutExpired=TimeoutError)), \
+             mock.patch.object(serial_mux,
+                               "load_workspace_state_for_update",
+                               return_value={}), \
+             mock.patch.object(serial_mux, "get_serial_config",
+                               return_value=(_cfg(), {"port": "cli"})), \
+             mock.patch.object(serial_mux, "find_free_port",
+                               return_value=20001), \
+             mock.patch.object(serial_mux, "wait_for_tcp_server",
+                               return_value=True), \
+             mock.patch.object(serial_mux, "workspace_root",
+                               side_effect=RuntimeError("no root")), \
+             mock.patch.object(serial_mux, "_mutate_mux_state",
+                               side_effect=_mutate), \
+             mock.patch.object(serial_mux, "save_project_config"):
+            result = serial_mux.start_mux("COM3", 115200, None, "/tmp/vserial")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(records["state"][-1][0], None)
+        cmd = records["procs"][0][0]
+        self.assertNotIn("--workspace", cmd)
+        self.assertIn(serial_mux.STATE_KEY, records["state"][-1][1])
+
+
 if __name__ == "__main__":
     unittest.main()

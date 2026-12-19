@@ -147,6 +147,52 @@ class SendMainTests(unittest.TestCase):
         rc, _, _ = _run_main(["x", "--port", "COMX"], None, fail=_fail)
         self.assertEqual(rc, 1)
 
+    def test_bad_hex_json_exits_one_with_payload(self):
+        rc, out, _ = _run_main(
+            ["zz", "--port", "COMX", "--hex", "--json"], _FakeSerial())
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out)["error"]["code"], "bad_hex")
+
+    def test_wait_response_non_json_prints_rx(self):
+        fake = _FakeSerial(response=b"OK")
+        rc, out, _ = _run_main(
+            ["ping", "--port", "COMX", "--wait-response"], fake)
+        self.assertIsNone(rc)
+        self.assertIn("RX[1]: OK", out)
+
+    def test_rx_decode_error_falls_back_to_hex(self):
+        fake = _FakeSerial(response=b"\xff\xfe")
+        cfg = dict(_cfg(), encoding="no-such-codec")
+        out = io.StringIO()
+        old = sys.argv
+        sys.argv = ["serial_send.py", "x", "--port", "COMX",
+                    "--wait-response", "--json"]
+        try:
+            with mock.patch.object(serial_send, "resolve_serial_config",
+                                   return_value=cfg), \
+                 mock.patch.object(serial_send, "connect_serial",
+                                   return_value=fake), \
+                 mock.patch.object(serial_send, "update_state_entry"), \
+                 redirect_stdout(out):
+                serial_send.main()
+        finally:
+            sys.argv = old
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["details"]["rx"], "ff fe")
+
+    def test_mux_claim_failure_exits_controller_busy(self):
+        class _MuxFake(_FakeSerial):
+            _serial_skill_using_mux = True
+
+        fake = _MuxFake()
+        with mock.patch.object(
+                serial_send, "claim_controller",
+                return_value={"ok": False, "code": "controller_busy"}):
+            rc, out, _ = _run_main(["x", "--port", "COMX", "--json"], fake)
+        self.assertEqual(rc, 1)
+        self.assertTrue(fake.closed)
+        self.assertEqual(json.loads(out)["error"]["code"], "controller_busy")
+
 
 if __name__ == "__main__":
     unittest.main()
