@@ -184,7 +184,7 @@ python <toolkit>/scripts/verify.py --project <workspace>/hw-projects/stm32f103-b
 | A2 | ch32v307-rtc | 8 | ✅ 12-02 | ✅ | ✅ | ✅ PASS 4/4 16.9s | 12-02 完成；清单订正 LSE-1/BAT-1 |
 | A3 | ch32v307-selftest | 8 | ✅ 12-02 | ✅ | ✅ | ✅ PASS 7/7 20.3s | 12-02 完成 |
 | A4 | ch32v307-envmon | 11 | ✅ 12-02 | ⏭ | ⏭ | ⏭ | 12-02 **维护者决定跳过**（DHT 未修；B 批必红） |
-| B1 | esp32-hello | 8 | ✅ 12-02 | ☐ | ☐ | ☐ | 上次 fail，勿预设绿；操作单见 [`bench-sheet-b1-c1-2026-12-03.md`](bench-sheet-b1-c1-2026-12-03.md) |
+| B1 | esp32-hello | 8 | ✅ 12-02 | ⏭ | ⏭ | ⏭ | 12-19 **维护者告知初代 ESP32（CH340）板已无**（现场只枚举到 ESP32-S3 的 FTDI COM3，`chip_id` 实测 ESP32-S3），不再验收 |
 | B2 | esp32s3-hello | 8 | ✅ 12-02 | ✅ | ✅ | ✅ PASS 3/3 51.8s | 12-02 完成；端口改 COM4、reset=none（F-262） |
 | C1 | stm32f103-button-toggle | 8 | ✅ 12-02 | ✅ 12-19 | ✅ 12-19 | ✅ PASS 3/3 90.8s | 12-19 完成（ST-Link 在插；RTT 收 `TGL 0001`~`0027`，`hardware_validated`；记录见工程仓 `docs/board-notes.md`） |
 

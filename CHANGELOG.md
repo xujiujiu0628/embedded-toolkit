@@ -21,7 +21,9 @@
   **回填**: 工程仓 `docs/board-notes.md`（`ca82058`）；本仓
   `docs/board-acceptance-todo.md` §3 与 `docs/bench-order-2026-12-02.md` §7 的 C1 行。
   **边界**: 仅 verify 全链验收，未跑 `release.py` G0–G3 发布门禁；B1 esp32-hello
-  仍待初代 ESP32/CH340 板。
+  **不再可验**（维护者 2026-12-19 告知初代 ESP32/CH340 板已无，现场只枚举到
+  ESP32-S3 的 FTDI COM3，esptool `chip_id` 实测 `ESP32-S3 (QFN56) rev v0.2`、
+  MAC `e0:72:a1:d2:68:d8`；三份板窗文档已回填 ⏭）。
 
 - **F-285 (test, coverage): 补 F-282~F-284 未覆盖路径 — CI 覆盖率门禁 92%→94%**（证据 commit `5927bad`）:
   **背景**: F-282~284 新增 819 条语句、196 条未覆盖，`coverage-gate` 掉到

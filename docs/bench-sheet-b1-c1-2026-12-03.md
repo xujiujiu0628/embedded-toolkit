@@ -1,5 +1,11 @@
 # B1 / C1 上板操作单（2026-12-03）
 
+> **状态（2026-12-19）**：C1 `stm32f103-button-toggle` 已验收通过（8 条 → attest →
+> verify **3/3 PASS** 90.8s，`hardware_validated`，记录见工程仓 `docs/board-notes.md`）；
+> **B1 `esp32-hello` 不再可验**——维护者告知初代 ESP32（CH340）板已无，现场只枚举到
+> ESP32-S3 的 FTDI 口 COM3（esptool `chip_id` 实测 `ESP32-S3 (QFN56) rev v0.2`，
+> MAC `e0:72:a1:d2:68:d8`，与 `esp32s3-hello` 记录一致）。
+
 > 对象：[`bench-order-2026-12-02.md`](bench-order-2026-12-02.md) §7 剩下的两块 ——
 > **B1 esp32-hello**（工位 B）与 **C1 stm32f103-button-toggle**（工位 C）。
 > 不含 A4 envmon（维护者已决定跳过）与 motor-speed（硬件未到货）。
