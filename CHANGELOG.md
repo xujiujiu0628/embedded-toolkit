@@ -8,6 +8,22 @@
 > 口径: v0.13 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
 
+- **F-285 (test, coverage): 补 F-282~F-284 未覆盖路径 — CI 覆盖率门禁 92%→94%**（证据 commit `5927bad`）:
+  **背景**: F-282~284 新增 819 条语句、196 条未覆盖，`coverage-gate` 掉到
+  92% < 棘轮下限 93（run `50478197052`，其余 11 job 已绿）。
+  **改动**: 只补测试，不动实现——`toolchain_selfcheck`（校验/tar/链接/穿越/缓存/
+  探测/回填错误/CLI 文本输出）、`serial_runtime`（state 源/`_pid_alive`/
+  `resolve_actor`/`hello_session` 分支）、`serial_mux`（握手分片/超长控制行/
+  recv 超时与 OSError/只读幂等/状态输出）、`serial_send`/`serial_log`（mux
+  写锁失败/解码回退/信号停循环/写错误出口）、`diag_bundle`（审计坏行/板卡异常/
+  machine 缺失/默认输出路径）、`wb_common`（板卡档案校验错误分支/`load_json_object`）。
+  另修 `test_zip_slip_rejected` 假绿（下载器没换坏包，实际解的是好 zip）与
+  `test_every_cli_imports_under_isolated_mode` 对应的自引导用例。
+  **验证（本地）**: `python -m unittest discover -s tests` 2574 例 OK (skipped=4)；
+  `ruff check scripts tests` 全绿；`coverage report --include="scripts/*"` →
+  **11006 stmts / 624 miss = 94.33%**（补测前 11006 / 824 = 92.51%）。
+  **边界**: 门禁下限暂维持 93 未上调（待 CI 实跑数确认后再按棘轮纪律决定是否升 94）。
+
 - **F-284 (feat, profile): 板卡一等实体 + 工具链受控自检/SHA-256 安装 + doctor 脱敏诊断包**（证据 commit `9f111af`）:
   **背景**: 芯片参考 (`data/*-ref.json`) 与 `machine.json` 之间缺一层"这块板是
   什么"的稳定描述; 工具链靠手工配置、无完整性校验; 故障取证靠人肉收集, 易夹带
