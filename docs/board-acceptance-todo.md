@@ -15,8 +15,10 @@
 > B2 esp32s3-hello（8 条，3/3 51.8s）四块走完「拦 → 核对 → attest → verify」；
 > **A4 ch32v307-envmon 维护者决定跳过**（DHT 未修，B 批必红）。
 > 结果逐条见 [`bench-order-2026-12-02.md`](bench-order-2026-12-02.md) §7。
-> **仍未完成**：B1 esp32-hello（待初代 ESP32/CH340 板）、C1 stm32f103-button-toggle
-> （待 ST-Link）；§1 的预检输出未入账，按未做处理。复选框按证据回填，无留档的不勾。
+> **2026-12-19 C1**：stm32f103-button-toggle（8 条清单 → attest → verify
+> **3/3 PASS**，90.8s，`hardware_validated`；记录见工程仓 `docs/board-notes.md`）。
+> **仍未完成**：B1 esp32-hello（待初代 ESP32/CH340 板）；§1 的预检输出未入账，
+> 按未做处理。复选框按证据回填，无留档的不勾。
 
 ---
 
@@ -25,7 +27,7 @@
 | 项 | 判据 | 现状 |
 |---|---|---|
 | F-250 物理清单闸 | 被拦一次 → attest → 全链 PASS | ✅ 11-17 双向验证（564ms 拦 → attest → 放行） |
-| 清单内容 | 逐条与实物对得上（清单是按代码写的，没对过板） | ✅ mpu6050-oled 11 条 + 12-02 四块（A1/A2/A3/B2）已对；剩 B1/C1 待板、A4 跳过、motor-speed 未到货 |
+| 清单内容 | 逐条与实物对得上（清单是按代码写的，没对过板） | ✅ mpu6050-oled 11 条 + 12-02 四块（A1/A2/A3/B2）+ 12-19 C1（8 条）已对；剩 B1 待板、A4 跳过、motor-speed 未到货 |
 | verify 全链回归 | 13/13（沿用 v0.10 基线） | ✅ 11-18 实跑 21/21（工程仓 v0.11 记录） |
 
 预期耗时：单板 15 分钟；9 板全过约 2 小时。
@@ -122,7 +124,7 @@
 | ch32v307-envmon | ⏭ 12-02 维护者决定跳过（DHT 未修，B 批必红） | DHT11 DATA→PB0，**起始前空闲即低 = 短地/接错脚**；HC-05 需 TX/RX 交叉（PA2→RXD、PA3←TXD，9600） |
 | esp32-hello | ☐ 待初代 ESP32（CH340）板；上次 checkpoint 09-27 `fail`，勿预设绿 | console 走 UART0@115200；USB 线要数据线 |
 | esp32s3-hello | ✅ 12-02（8 条 → 3/3 51.8s；端口改 COM4、`reset=none` 绕 F-262） | S3 的 USB-JTAG 与 UART 是两条路，别混 |
-| stm32f103-button-toggle | ☐ 待 ST-Link（RTT 90s 窗） | PA0 极性随接线漂移；PC13 LED **低电平点亮** |
+| stm32f103-button-toggle | ✅ 12-19（8 条 → PASS 3/3 90.8s；RTT 收 `TGL 0001`~`0027`，`hardware_validated`） | PA0 极性随接线漂移；PC13 LED **低电平点亮** |
 | stm32f103-adc-oled | ✅ 已验（FR-ALERT-01 本地 + hw-smoke CI 双侧真机，见 F-249） | — |
 | stm32f103-motor-speed | ⚠️ **硬件未到货（pending-hardware）** | 电机电源与 MCU 分供共地，STBY=PB12 须为高 |
 

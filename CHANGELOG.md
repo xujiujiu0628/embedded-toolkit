@@ -8,6 +8,21 @@
 > 口径: v0.13 封袋之后、尚未进版本封袋的账目。版本号仍以 `VERSION` 为准，
 > 封袋时才 bump；每条附证据 commit。
 
+- **F-286 (docs, 验收): C1 stm32f103-button-toggle 真机验收通过 — 8 条清单 → attest → verify 3/3 PASS**（2026-12-19；工程仓记录 commit `ca82058`）:
+  **过程**: `hw_preflight.py` 输出 `RESULT: clear to open a hardware session`
+  （ST-Link `78009E001431363534313541`）→ 首次 `verify.py` 被 F-250 物理闸拦下
+  （rc=1、构建未启动、打印 8 条清单）→ 维护者对实物逐条核对 8 条后 `--attest`
+  （`items=8`，TTL 12h）→ 全链复验：Build 0 error / 0 warning、Flash
+  `Verified OK`、Capture RTT 31 行 90.8s、Verify `FR-SYS-01` / `FR-KEY-01` /
+  `FR-SAFE-01` **3/3 PASS**；`status=ok`、`evidence=hardware_validated`、
+  `elapsed_sec=93.8`、rc=0。
+  **采集原文**: boot 横幅 + `TGL 0001`~`TGL 0027`（27 次按键计数无跳号）；
+  `capture.warning` 静默 58.4s 属预期（固件只在按键确认时打印）。
+  **回填**: 工程仓 `docs/board-notes.md`（`ca82058`）；本仓
+  `docs/board-acceptance-todo.md` §3 与 `docs/bench-order-2026-12-02.md` §7 的 C1 行。
+  **边界**: 仅 verify 全链验收，未跑 `release.py` G0–G3 发布门禁；B1 esp32-hello
+  仍待初代 ESP32/CH340 板。
+
 - **F-285 (test, coverage): 补 F-282~F-284 未覆盖路径 — CI 覆盖率门禁 92%→94%**（证据 commit `5927bad`）:
   **背景**: F-282~284 新增 819 条语句、196 条未覆盖，`coverage-gate` 掉到
   92% < 棘轮下限 93（run `50478197052`，其余 11 job 已绿）。
