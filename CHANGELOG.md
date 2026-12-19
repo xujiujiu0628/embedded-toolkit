@@ -34,6 +34,9 @@
   **边界**: 板卡档尚未驱动 verify 自动选参 (探针/串口仍走工程 config.json);
   工具链未做真实上游网络安装 (仅本地假下载验证 SHA/解压/清理/回填);
   `--bundle` 尚未用真实故障现场人工审阅。
+  **补记（2026-12-19）**: 推送 master + 全部 tag 后 CI run `50477197272` 红于
+  `test_every_cli_imports_under_isolated_mode`（`toolchain_selfcheck.py` 缺
+  F-236/F-274 同款 `_SCRIPTS_DIR` 自引导）→ 修复 commit `ec2290b`。
 
 - **F-283 (feat, serial): ai/human/system 三角色审计 + 人工干预 G2 阻断**（证据 commit `44cf271`）:
   **背景**: Phase 1 的 observer/controller 只解决"谁能写", 没解决"谁写了";
