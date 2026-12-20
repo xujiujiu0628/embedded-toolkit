@@ -43,7 +43,11 @@ def redact_text(text, *, home=None, username=None):
         if variant:
             out = out.replace(variant, "<home>")
     if username and len(username) >= 3:
-        out = re.sub(re.escape(username), "<user>", out, flags=re.IGNORECASE)
+        # 只在路径/非标识符边界替换, 避免短用户名 (dev/test/user) 误伤
+        # 普通英文词与字段名 (device / dev_mode / user_name)。
+        pattern = (r"(?<![A-Za-z0-9_])" + re.escape(username)
+                   + r"(?![A-Za-z0-9_])")
+        out = re.sub(pattern, "<user>", out, flags=re.IGNORECASE)
     return out
 
 
@@ -165,7 +169,12 @@ def build_bundle(report: dict, *, workspace=None, output_path=None,
         out_dir = Path.home() / ".embedded-toolkit" / "diagnostic-bundles"
         out_dir.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        output_path = str(out_dir / f"doctor-{stamp}.zip")
+        candidate = out_dir / f"doctor-{stamp}.zip"
+        suffix = 1
+        while candidate.exists():
+            candidate = out_dir / f"doctor-{stamp}-{suffix}.zip"
+            suffix += 1
+        output_path = str(candidate)
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 

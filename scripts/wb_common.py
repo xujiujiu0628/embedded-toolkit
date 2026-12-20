@@ -360,7 +360,10 @@ def resolve_chip_ref(chip):
 
 
 def board_from_workspace(workspace=None):
-    """读工程 .workbench/config.json 的 `board` / `board_id` 键; 无则 None。"""
+    """读工程 .workbench/config.json 的 `board` / `board_id` 键; 无则 None。
+
+    配置缺失/不可读/未设 board 返回 None; 若 `board_id` 非法或对应板卡
+    档案缺失/损坏, `load_board` 抛 `BoardProfileError` (不在此吞掉)。"""
     ws = workspace or find_project_root(os.getcwd())
     if not ws:
         return None

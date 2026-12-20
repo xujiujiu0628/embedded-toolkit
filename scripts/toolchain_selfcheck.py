@@ -9,7 +9,6 @@ r"""受控工具链自检与 SHA-256 安装 (F-284, Phase 3).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -28,10 +27,17 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from wb_common import TOOLKIT_ROOT, atomic_write_json, force_utf8_streams, load_machine
+from wb_common import (
+    TOOLKIT_ROOT,
+    atomic_write_json,
+    force_utf8_streams,
+    load_machine,
+    sha256_file,
+)
 
 DEFAULT_TOOLCHAIN_ROOT = Path.home() / ".embedded-toolkit" / "toolchains"
 ENV_ROOT = "EMBEDDED_TOOLKIT_TOOLCHAIN_ROOT"
+_INSTALL_MARKER = ".installed"
 
 _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -51,14 +57,6 @@ class ToolchainError(RuntimeError):
 
 class ToolchainIntegrityError(ToolchainError):
     """SHA-256 / 归档结构不可信 — 必须中止。"""
-
-
-def sha256_file(path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _default_root(root=None) -> Path:
@@ -125,7 +123,7 @@ def install_toolchain(spec: dict, *, root=None, download=None) -> dict:
     root_p.mkdir(parents=True, exist_ok=True)
     dest = root_p / name / version
     bin_sub = str(spec.get("bin_subdir", "bin") or "")
-    if dest.is_dir():
+    if dest.is_dir() and (dest / _INSTALL_MARKER).is_file():
         return {"status": "ok", "dest": str(dest),
                 "bin_path": str(dest / bin_sub) if bin_sub else str(dest),
                 "cached": True}
@@ -153,6 +151,7 @@ def install_toolchain(spec: dict, *, root=None, download=None) -> dict:
         if dest.exists():
             shutil.rmtree(dest)
         shutil.move(str(src), str(dest))
+        (dest / _INSTALL_MARKER).write_text("ok", encoding="utf-8")
         return {"status": "ok", "dest": str(dest),
                 "bin_path": str(dest / bin_sub) if bin_sub else str(dest),
                 "cached": False}

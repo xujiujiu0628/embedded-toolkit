@@ -185,7 +185,6 @@ _TOOL_REGISTRY: dict = {
         "fixed_flags": ["status"],
         "default_timeout": _DEFAULT_TIMEOUT,
         "params": {},
-        "forced_actor": _MCP_ACTOR,
     },
 }
 

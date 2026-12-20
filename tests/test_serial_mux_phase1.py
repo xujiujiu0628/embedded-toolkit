@@ -269,11 +269,20 @@ class ReadOnlyOnDisconnectTests(unittest.TestCase):
 
 class _UartFakeSerial:
     def __init__(self, lines):
-        self.lines = list(lines)
+        ack = (serial_mux.CONTROL_MAGIC
+               + b'{"event":"hello","role":"observer","actor":"system",'
+                 b'"session_id":"cap1"}\n')
+        self.lines = [ack] + list(lines)
         self.closed = False
         self.timeout = None
         self.dtr = None
         self.rts = None
+
+    def write(self, _data):
+        pass
+
+    def flush(self):
+        pass
 
     def readline(self):
         if self.lines:

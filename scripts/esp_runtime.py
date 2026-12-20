@@ -22,6 +22,7 @@ from runtime_common import (  # noqa: E402  (F-190/H-1: last_build 经共享层�
 )
 from serial_port import resolve_port  # noqa: E402  (F-235: 端口发现)
 from serial_runtime import (  # noqa: E402  (Phase 1/2: mux 复用与角色会话)
+    CONTROL_MAGIC,
     get_matching_mux_info,
     hello_session,
     resolve_actor,
@@ -418,11 +419,14 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
 
     def _read(ser_, t0):
         """读满 timeout_s, 追加解码行进 lines (原读取循环原样搬入)。"""
+        magic_text = CONTROL_MAGIC.decode("ascii")
         while time.time() - t0 < timeout_s:
             raw = ser_.readline()
             if raw:
-                lines.append(raw.decode("utf-8", errors="replace")
-                             .rstrip("\r\n"))
+                text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                if text.startswith(magic_text):
+                    continue          # mux 控制帧 (hello/session_closed 等) 不入正文
+                lines.append(text)
 
     def _partial_error(e):
         """串口故障出口 — 已收行进账 (F-192 原注释与信封原样搬入)。"""
@@ -447,16 +451,29 @@ def step_capture_uart(timeout_s: int, cap_cfg: dict,
         # Phase 2: 建立 ai/system 会话; 采集窗内若有 human 写入则标记介入。
         url = f"socket://127.0.0.1:{mux_info['tcp_port']}"
         t0 = time.time()
-        window_start = t0
         capture_session_id = None
         try:
             ser = serial.serial_for_url(url)
             ser.timeout = 0.5
             hello = hello_session(ser, actor=resolve_actor("system"),
                                   role="observer")
-            if hello.get("ok"):
-                capture_session_id = hello.get("session_id")
+            if not hello.get("ok"):
+                try:
+                    ser.close()
+                except Exception:
+                    pass
+                detail = hello.get("error")
+                return {
+                    "status": "error", "method": "uart", "port": port,
+                    "timeout_sec": timeout_s,
+                    "mux": True, "mux_tcp_port": mux_info["tcp_port"],
+                    "error": ("mux 握手失败: "
+                              f"{hello.get('code', 'mux_handshake_failed')}"
+                              + (f" ({detail})" if detail else "")),
+                }
+            capture_session_id = hello.get("session_id")
             _release_lines(ser)
+            window_start = time.time()
             try:
                 _read(ser, t0)
             finally:

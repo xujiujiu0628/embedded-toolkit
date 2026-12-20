@@ -547,13 +547,17 @@ class HelloSessionTests(unittest.TestCase):
         self.assertEqual(out["session_id"], "s2")
 
     def test_unparseable_ack(self):
-        out = serial_runtime.hello_session(_HandshakeSerial(b"not json"))
+        # F-282: 非 CONTROL_MAGIC 行是 RX 噪声, 会被跳过; 控制帧回执本身
+        # 不可解析才走「不可解析」失败。
+        ser = _HandshakeSerial(serial_runtime.CONTROL_MAGIC + b"not json")
+        out = serial_runtime.hello_session(ser)
         self.assertFalse(out["ok"])
         self.assertEqual(out["code"], "mux_handshake_failed")
         self.assertIn("不可解析", out["error"])
 
     def test_non_object_ack(self):
-        out = serial_runtime.hello_session(_HandshakeSerial(b"[1,2]"))
+        ser = _HandshakeSerial(serial_runtime.CONTROL_MAGIC + b"[1,2]")
+        out = serial_runtime.hello_session(ser)
         self.assertFalse(out["ok"])
         self.assertIn("非对象", out["error"])
 

@@ -6,6 +6,7 @@ import json
 import os
 import socket
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -532,6 +533,10 @@ def hello_session(ser, actor: str = "system", role: str = "observer",
 
     仅在 `open_serial_port` 返回的 mux 连接上有意义 (调用方以
     `ser._serial_skill_using_mux` 判断) —— 直连物理串口绝不能发控制帧。
+
+    F-282 修复: mux 广播与固件 RX 共用同一 TCP 流, 高频 UART 输出可能夹在
+    握手回执之前。按行循环读取, 跳过所有非 `CONTROL_MAGIC` 开头的噪声行,
+    直到收到匹配回执或总超时耗尽。
     """
     actor = str(actor or "system").strip().lower()
     if actor not in MUX_ACTORS:
@@ -540,14 +545,64 @@ def hello_session(ser, actor: str = "system", role: str = "observer",
     payload = (CONTROL_MAGIC
                + json.dumps({"role": role, "actor": actor}).encode("utf-8")
                + b"\n")
+    magic_text = CONTROL_MAGIC.decode("ascii")
     old_timeout = getattr(ser, "timeout", None)
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    timeout_error = {
+        "ok": False, "code": "mux_handshake_failed",
+        "error": f"握手超时 ({timeout}s): 未收到 mux 控制帧回执",
+    }
     try:
         ser.write(payload)
         flush = getattr(ser, "flush", None)
         if flush is not None:
             flush()
-        ser.timeout = timeout
-        raw = ser.readline()
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return timeout_error
+            try:
+                ser.timeout = remaining
+            except Exception:
+                pass
+            raw = ser.readline()
+            if not raw:
+                if time.monotonic() >= deadline:
+                    return timeout_error
+                time.sleep(0.005)
+                continue
+            if isinstance(raw, bytes):
+                text = raw.decode("utf-8", errors="replace").strip()
+            else:
+                text = str(raw or "").strip()
+            if not text.startswith(magic_text):
+                continue                      # RX 噪声 / 固件输出, 继续读
+            text = text[len(magic_text):]
+            try:
+                ack = json.loads(text)
+            except ValueError:
+                return {"ok": False, "code": "mux_handshake_failed",
+                        "error": f"控制帧回执不可解析: {text[:120]!r}"}
+            if not isinstance(ack, dict):
+                return {"ok": False, "code": "mux_handshake_failed",
+                        "error": "控制帧回执非对象"}
+            if ack.get("event") == "hello" and ack.get("role") == role:
+                for attr, value in (("_serial_skill_session_id", ack.get("session_id")),
+                                    ("_serial_skill_actor", ack.get("actor", actor)),
+                                    ("_serial_skill_role", ack.get("role", role))):
+                    try:
+                        setattr(ser, attr, value)
+                    except Exception:
+                        pass
+                return {"ok": True, "session_id": ack.get("session_id"),
+                        "actor": ack.get("actor", actor),
+                        "role": ack.get("role", role), "ack": ack}
+            if ack.get("event") in ("hello", "hello_denied"):
+                return {"ok": False,
+                        "code": ack.get("reason") or ack.get("event")
+                        or "controller_busy",
+                        "ack": ack}
+            # 其他控制帧 (如 session_closed 广播) 不是本次握手回执, 继续等
     except Exception as exc:
         return {"ok": False, "code": "mux_handshake_failed", "error": str(exc)}
     finally:
@@ -555,35 +610,6 @@ def hello_session(ser, actor: str = "system", role: str = "observer",
             ser.timeout = old_timeout
         except Exception:
             pass
-    if isinstance(raw, bytes):
-        text = raw.decode("utf-8", errors="replace").strip()
-    else:
-        text = str(raw or "").strip()
-    magic_text = CONTROL_MAGIC.decode("ascii")
-    if text.startswith(magic_text):
-        text = text[len(magic_text):]
-    try:
-        ack = json.loads(text)
-    except ValueError:
-        return {"ok": False, "code": "mux_handshake_failed",
-                "error": f"控制帧回执不可解析: {text[:120]!r}"}
-    if not isinstance(ack, dict):
-        return {"ok": False, "code": "mux_handshake_failed",
-                "error": "控制帧回执非对象"}
-    if ack.get("event") == "hello" and ack.get("role") == role:
-        for attr, value in (("_serial_skill_session_id", ack.get("session_id")),
-                            ("_serial_skill_actor", ack.get("actor", actor)),
-                            ("_serial_skill_role", ack.get("role", role))):
-            try:
-                setattr(ser, attr, value)
-            except Exception:
-                pass
-        return {"ok": True, "session_id": ack.get("session_id"),
-                "actor": ack.get("actor", actor), "role": ack.get("role", role),
-                "ack": ack}
-    return {"ok": False,
-            "code": ack.get("reason") or ack.get("event") or "controller_busy",
-            "ack": ack}
 
 
 def claim_controller(ser, actor: str = "system", timeout: float = 1.5) -> dict:

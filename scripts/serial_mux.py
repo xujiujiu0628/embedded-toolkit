@@ -139,6 +139,7 @@ class SerialMuxServer:
         self.closed_at: str | None = None
         self.clients_lock = threading.Lock()
         self.serial_lock = threading.Lock()
+        self._audit_lock = threading.Lock()
         self.stop_event = threading.Event()
         self.server_sock: socket.socket | None = None
         self.serial_port = None
@@ -303,64 +304,106 @@ class SerialMuxServer:
         role = str(req.get("role") or ROLE_OBSERVER).strip().lower()
         actor = str(req.get("actor") or ACTOR_SYSTEM).strip().lower()
         if actor not in ACTORS:
+            with self.clients_lock:
+                state = self.session_state
             self._send_event(client, {
                 "event": "hello_denied", "reason": "bad_actor",
                 "actor": actor, "allowed": list(ACTORS),
-                "state": self.session_state, "at": now_iso_ms()})
+                "state": state, "at": now_iso_ms()})
             return
         session = self._ensure_session(client)
-        session["actor"] = actor
-        if role == ROLE_CONTROLLER:
-            if self.controller is not None and self.controller is not client:
+        denied = None
+        with self.clients_lock:
+            session["actor"] = actor
+            if role == ROLE_CONTROLLER:
+                if self.controller is not None and self.controller is not client:
+                    self.roles[client] = ROLE_OBSERVER
+                    session["role"] = ROLE_OBSERVER
+                    denied = {
+                        "event": "hello_denied", "reason": "controller_busy",
+                        "role": ROLE_OBSERVER, "actor": actor,
+                        "session_id": session["session_id"],
+                        "state": self.session_state, "at": now_iso_ms()}
+                else:
+                    self.controller = client
+                    self.roles[client] = ROLE_CONTROLLER
+                    session["role"] = ROLE_CONTROLLER
+            else:
                 self.roles[client] = ROLE_OBSERVER
                 session["role"] = ROLE_OBSERVER
-                self._send_event(client, {
-                    "event": "hello_denied", "reason": "controller_busy",
-                    "role": ROLE_OBSERVER, "actor": actor,
-                    "session_id": session["session_id"],
-                    "state": self.session_state, "at": now_iso_ms()})
-                return
-            self.controller = client
-            self.roles[client] = ROLE_CONTROLLER
-            session["role"] = ROLE_CONTROLLER
-        else:
-            self.roles[client] = ROLE_OBSERVER
-            session["role"] = ROLE_OBSERVER
+            ack = {
+                "event": "hello", "role": self.roles[client], "actor": actor,
+                "session_id": session["session_id"],
+                "state": self.session_state, "tcp_port": self.tcp_port,
+                "at": now_iso_ms()}
+        if denied is not None:
+            self._send_event(client, denied)
+            return
         self._audit_session("session_hello", session)
-        self._send_event(client, {
-            "event": "hello", "role": self.roles[client], "actor": actor,
-            "session_id": session["session_id"],
-            "state": self.session_state, "tcp_port": self.tcp_port,
-            "at": now_iso_ms()})
+        self._send_event(client, ack)
 
     def _write_from_client(self, client: socket.socket, data: bytes) -> None:
         """唯一写入口: 每次尝试都落审计; 只读/非持锁写入显式回帧。"""
         if not data:
             return
         session = self._ensure_session(client)
-        if self.session_state != SESSION_OPEN:
+        with self.clients_lock:
+            state = self.session_state
+            closed_at = self.closed_at
+            role = self.roles.get(client, ROLE_OBSERVER)
+        if state != SESSION_OPEN:
             self._audit_write(session, data, accepted=False,
                               reason="session_read_only")
             self._send_event(client, {
                 "event": "write_rejected", "reason": "session_read_only",
                 "session_id": session["session_id"],
-                "state": self.session_state,
-                "at": self.closed_at or now_iso_ms()})
+                "state": state,
+                "at": closed_at or now_iso_ms()})
             return
-        role = self.roles.get(client, ROLE_OBSERVER)
         if role != ROLE_CONTROLLER:
             self._audit_write(session, data, accepted=False,
                               reason="not_controller")
             self._send_event(client, {
                 "event": "write_rejected", "reason": "not_controller",
                 "role": role, "session_id": session["session_id"],
-                "state": self.session_state, "at": now_iso_ms()})
+                "state": state, "at": now_iso_ms()})
             return
-        self._audit_write(session, data, accepted=True)
+        rejected = False
+        write_error = None
         with self.serial_lock:
-            assert self.serial_port is not None
-            self.serial_port.write(data)
-            self.serial_port.flush()
+            # 断线竞态: _enter_read_only 可能在上面检查后置空 serial_port,
+            # 持串口锁二次检查, 避免 AssertionError 或写已关闭句柄。
+            with self.clients_lock:
+                state = self.session_state
+                closed_at = self.closed_at
+            if state != SESSION_OPEN or self.serial_port is None:
+                rejected = True
+            else:
+                try:
+                    self.serial_port.write(data)
+                    self.serial_port.flush()
+                except OSError as exc:
+                    write_error = exc
+        if rejected:
+            self._audit_write(session, data, accepted=False,
+                              reason="session_read_only")
+            self._send_event(client, {
+                "event": "write_rejected", "reason": "session_read_only",
+                "session_id": session["session_id"],
+                "state": state,
+                "at": closed_at or now_iso_ms()})
+            return
+        if write_error is not None:
+            self._audit_write(session, data, accepted=False,
+                              reason="write_error")
+            self._send_event(client, {
+                "event": "write_rejected", "reason": "write_error",
+                "session_id": session["session_id"],
+                "state": state, "error": str(write_error),
+                "at": now_iso_ms()})
+            return
+        # 审计顺序: 写入成功后才记 accepted=True (失败不能污染 G2 人工干预账)。
+        self._audit_write(session, data, accepted=True)
 
     # ── Phase 2: 会话与审计 ───────────────────────────────────────────────
 
@@ -393,8 +436,9 @@ class SerialMuxServer:
         try:
             path = self._audit_path(name)
             path.parent.mkdir(parents=True, exist_ok=True)
-            with open(path, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            with self._audit_lock:
+                with open(path, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(record, ensure_ascii=False) + "\n")
         except Exception:
             pass
 
@@ -430,25 +474,28 @@ class SerialMuxServer:
 
     def _enter_read_only(self, reason: BaseException) -> None:
         """物理串口断开 → 会话不可逆 READ_ONLY, 广播并落盘边界事件。"""
-        if self.session_state == SESSION_READ_ONLY:
-            return
-        self.session_state = SESSION_READ_ONLY
-        self.closed_at = now_iso_ms()
+        with self.clients_lock:
+            if self.session_state == SESSION_READ_ONLY:
+                return
+            self.session_state = SESSION_READ_ONLY
+            self.closed_at = now_iso_ms()
+            self.controller = None
+            closed_at = self.closed_at
         event = {
             "event": "session_closed", "state": SESSION_READ_ONLY,
-            "at": self.closed_at, "real_port": self.config.get("port"),
+            "at": closed_at, "real_port": self.config.get("port"),
             "tcp_port": self.tcp_port, "reason": str(reason),
         }
         self._broadcast_event(event)
         self._persist_event(event)
         self._mark_state_closed()
-        self.controller = None
-        ser, self.serial_port = self.serial_port, None
-        if ser is not None:
-            try:
-                ser.close()
-            except Exception:
-                pass
+        with self.serial_lock:
+            ser, self.serial_port = self.serial_port, None
+            if ser is not None:
+                try:
+                    ser.close()
+                except Exception:
+                    pass
 
     def _broadcast_event(self, event: dict) -> None:
         try:
@@ -476,12 +523,14 @@ class SerialMuxServer:
         """把 state.json 的 serial_mux 会话标成 closed (有 workspace 才写)。"""
         if not self.workspace:
             return
+        with self.clients_lock:
+            closed_at = self.closed_at
         try:
             def _mut(s):
                 info = s.get(STATE_KEY)
                 if info:
                     info["state"] = "closed"
-                    info["closed_at"] = self.closed_at
+                    info["closed_at"] = closed_at
             _mutate_mux_state(self.workspace, _mut)
         except Exception:
             pass

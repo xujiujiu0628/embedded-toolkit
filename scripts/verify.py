@@ -1222,6 +1222,10 @@ def _propagate_capture_metadata(result: dict) -> dict:
         sid = cap.get("human_session_id")
         if sid:
             result["human_session_id"] = sid
+    if "human_write_count" in cap:
+        result["human_write_count"] = cap["human_write_count"]
+    if cap.get("capture_session_id"):
+        result["capture_session_id"] = cap["capture_session_id"]
     return result
 
 

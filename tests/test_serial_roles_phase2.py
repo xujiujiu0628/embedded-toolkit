@@ -284,7 +284,9 @@ class McpActorGuardTests(unittest.TestCase):
     def test_serial_status_is_registered_readonly(self):
         tool = mcp_server._TOOL_REGISTRY["serial_status"]
         self.assertEqual(tool["fixed_flags"], ["status"])
-        self.assertEqual(tool.get("forced_actor"), "ai")
+        # F-283 清理: actor 由 run_planned_call 全局注入 EMBEDDED_TOOLKIT_ACTOR,
+        # 注册表不再保留未消费的 forced_actor 键。
+        self.assertNotIn("forced_actor", tool)
 
     def test_serial_status_plan_uses_workspace_flag(self):
         ws = self._project()
